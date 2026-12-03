@@ -36,6 +36,7 @@ esphome/
   kombilink-anakart.yaml     # NodeMCU: sensör, PID, ekran, buzzer, tüm HA varlıkları
   kombilink-relay.yaml       # ESP-01: röle + güvenlik/yedek mantığı
   secrets.yaml.example       # secrets.yaml için şablon
+docs/images/               # README ekran görüntüleri
 .github/workflows/           # her gönderimde iki yapılandırmayı derler
 ```
 
@@ -82,6 +83,23 @@ esphome/
 - Süre/eşik ayarları: döngü süresi, minimum kapalı kalma süresi, sensör zaman aşımı, alt/üst oran eşiği, buzzer saatleri ve uyarı aralıkları, ekran parlaklığı
 - Röle kartının yedek döngü süreleri (anakart röleye gönderir)
 - **Röle Yeniden Başlat**, **Restart Nodemcu**
+
+## Ekran görüntüleri
+
+Home Assistant'ta anakart cihazının kartları:
+
+<table>
+  <tr>
+    <th>Kontroller</th>
+    <th>Sensörler</th>
+    <th>Yapılandırma</th>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/images/kontroller.png" alt="Kontroller kartı: Buzzer Sustur, Dış Sıcaklığı Takip Et, Dış Sıcaklık Eşiği, Röle Zorlama, Termostat"></td>
+    <td valign="top"><img src="docs/images/sensorler.png" alt="Sensörler kartı: Dış Sıcaklık Kilidi, Etkin Sıcaklık, PID Çıkış, Röle Bağlantısı ve Röle Durumu"></td>
+    <td valign="top"><img src="docs/images/yapilandirma.png" alt="Yapılandırma kartı: PID, süre, eşik, buzzer ve röle ayarları"></td>
+  </tr>
+</table>
 
 ## Test listesi
 
