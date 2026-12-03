@@ -1,0 +1,1040 @@
+esphome:
+  name: kombilink-anakart
+  friendly_name: Kombilink anakart
+  on_boot:
+    - priority: 600
+      then:
+        - delay: 500ms
+        - output.turn_off: buzzer_output
+    # Sayı kutuları geri yüklendikten sonra (en geç) uygula
+    - priority: -100
+      then:
+        - climate.pid.set_control_parameters:
+            id: termostat
+            kp: !lambda 'return id(kp_num).state;'
+            ki: !lambda 'return id(ki_num).state * 0.00001f;'
+            kd: !lambda 'return id(kd_num).state;'
+        - lambda: |-
+            float p = id(ekran_parlak).state;
+            if (!isnan(p)) id(tm1637_display).set_intensity((uint8_t) p);
+
+esp8266:
+  board: nodemcuv2
+
+# Ayarlar değiştirildikten kısa süre sonra flash'a yazılır; elektrik gidip gelince unutulmaz.
+# (Yalnızca bir değer değiştiğinde yazılır, bu yüzden flash aşınması sorun olmaz.)
+preferences:
+  flash_write_interval: 5s
+
+logger:
+
+api:
+  encryption:
+    key: !secret anakart_api_key
+  reboot_timeout: 0s          # HA kopunca yeniden başlatma yok
+  on_client_connected:
+    then:
+      - delay: 100ms
+      - output.turn_off: buzzer_output
+
+ota:
+  - platform: esphome
+    password: !secret anakart_ota_password
+
+wifi:
+  use_address: 192.168.2.55   # HA/OTA bu adrese bağlanır
+  networks:
+    # Normalde router
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+      priority: 10
+      manual_ip:
+        static_ip: 192.168.2.55
+        gateway: 192.168.2.1      # kendi modem adresin farklıysa düzelt
+        subnet: 255.255.255.0
+    # Router yoksa rölenin yedek ağı
+    - ssid: "kombilink-role"
+      password: !secret relay_ap_password
+      priority: 1
+      manual_ip:
+        static_ip: 192.168.4.2
+        gateway: 192.168.4.1
+        subnet: 255.255.255.0
+  ap:
+    ssid: "Kombilink-anakart-Fallback"
+    password: !secret ap_password
+  min_auth_mode: WPA2
+
+captive_portal:
+
+json:
+
+http_request:
+  timeout: 3s
+  verify_ssl: false   # ESP8266'da zorunlu; sadece düz http kullanıyoruz
+
+# Röle adresi bağlı olunan ağa göre seçilir
+script:
+  - id: role_gonder
+    mode: queued
+    max_runs: 12
+    parameters:
+      yol: string
+    then:
+      - http_request.post:
+          url: !lambda |-
+            std::string ip = (id(ssid_ts).state == "kombilink-role") ? "192.168.4.1" : "192.168.2.19";
+            return "http://" + ip + yol;
+
+  # Röle ayarlarını (yedek döngü süreleri) röleye gönderir
+  - id: role_ayar_gonder
+    mode: single
+    then:
+      - script.execute:
+          id: role_gonder
+          yol: !lambda 'return std::string("/number/HaberBekleme/set?value=") + std::to_string((int) id(role_haber_bekleme).state);'
+      - script.execute:
+          id: role_gonder
+          yol: !lambda 'return std::string("/number/YedekKapali/set?value=") + std::to_string((int) id(role_yedek_kapali).state);'
+      - script.execute:
+          id: role_gonder
+          yol: !lambda 'return std::string("/number/YedekAcik/set?value=") + std::to_string((int) id(role_yedek_acik).state);'
+
+  # İstenen röle durumunu hesaplar, röleye gönderir ve heartbeat yollar
+  - id: role_uygula
+    mode: queued
+    max_runs: 2
+    then:
+      # Sensörden 5 dk veri gelmediyse (Isıt modunda, zorlama yokken) röleye hiçbir şey gönderme.
+      # Röle 3 dk haber alamayınca kendi 15 dk kapalı / 15 dk açık yedek döngüsüne geçer.
+      # Sensör geri gelince ilk heartbeat ile normal kontrole dönülür.
+      - if:
+          condition:
+            lambda: |-
+              size_t z = id(zorla_sel).active_index().value_or(0);
+              if (z != 0) return false;
+              if (id(termostat).mode != CLIMATE_MODE_HEAT) return false;
+              if (id(yedek_sensor_aktif)) return false;   // yedek sensörle devam
+              return (millis() - id(sensor_son_ok)) > (uint32_t)(id(sensor_to).state * 60000.0f);
+          then:
+            - script.stop: role_uygula
+      - if:
+          condition:
+            lambda: |-
+              // Zaman oranlı kontrol: döngü süresi ayarlanabilir, %10 altı = kapalı, %97 üstü = hep açık
+              // Zorlama: 0 = Otomatik, 1 = Zorla Açık, 2 = Zorla Kapalı
+              size_t z = id(zorla_sel).active_index().value_or(0);
+              if (z == 1) return true;
+              if (z == 2) return false;
+              // Dış sıcaklık kilidi: eşiğin üstündeyse kapalı bekle (0.5 °C histerezis).
+              // HA bağlı değilse veya değer yoksa kilit uygulanmaz, iç sıcaklıkla ısıtma sürer.
+              {
+                float d = id(dis_sicaklik).state;
+                float e = id(dis_esik).state;
+                if (!id(dis_takip).state || !api::global_api_server->is_connected(true) || isnan(d) || isnan(e)) id(dis_kilit) = false;
+                else if (d > e) id(dis_kilit) = true;
+                else if (d < e - id(dis_histerezis).state) id(dis_kilit) = false;
+              }
+              if (id(dis_kilit) && id(autotune_dk) <= 0) return false;
+              if (isnan(id(etkin_sicaklik).state)) return false;
+              float duty = id(pid_duty);
+              if (id(autotune_dk) > 0) return duty >= 0.5f;   // autotune sırasında doğrudan aç/kapa
+              if (duty < id(pid_alt).state / 100.0f) return false;
+              if (duty > id(pid_ust).state / 100.0f) return true;
+              float dk = id(cycle_num).state;
+              if (isnan(dk) || dk < 2) dk = 15;
+              uint32_t periyot = (uint32_t)(dk * 60000.0f);
+              float faz = (millis() % periyot) / (float)periyot;
+              return faz < duty;
+          then:
+            # Röle az önce kapandıysa, minimum kapalı kalma süresi dolana kadar açma.
+            # (Zorla Açık ve autotune bu bekleme süresini atlar.)
+            - if:
+                condition:
+                  lambda: |-
+                    if (id(komut_acik)) return true;                          // zaten açık
+                    if (id(zorla_sel).active_index().value_or(0) == 1) return true;
+                    if (id(autotune_dk) > 0) return true;
+                    if (id(son_kapanma_ms) == 0) return true;                // henüz kapanma olmadı
+                    return (millis() - id(son_kapanma_ms)) >= (uint32_t)(id(role_min_kapali).state * 60000.0f);
+                then:
+                  - lambda: 'id(komut_acik) = true;'
+                  - script.execute:
+                      id: role_gonder
+                      yol: "/switch/Relay/turn_on"
+                else:
+                  - script.execute:
+                      id: role_gonder
+                      yol: "/switch/Relay/turn_off"
+          else:
+            - lambda: |-
+                if (id(komut_acik)) {
+                  id(komut_acik) = false;
+                  id(son_kapanma_ms) = millis() | 1;   // kapanma anını kaydet
+                }
+            - script.execute:
+                id: role_gonder
+                yol: "/switch/Relay/turn_off"
+      - script.execute:
+          id: role_gonder
+          yol: "/button/Heartbeat/press"
+
+  # Zorlama unutulursa belli süre sonra Otomatik'e döner
+  - id: zorla_zamanlayici
+    mode: restart
+    then:
+      - delay: !lambda 'return (uint32_t)(id(zorla_sure_dk).state * 60000.0f);'
+      - select.set:
+          id: zorla_sel
+          option: "Otomatik"
+
+  # Bip dizisi: önce "kisa" adet kısa, sonra "uzun" adet uzun bip
+  - id: bip_dizisi
+    mode: queued
+    max_runs: 4
+    parameters:
+      kisa: int
+      uzun: int
+    then:
+      - repeat:
+          count: !lambda 'return kisa;'
+          then:
+            - output.turn_on: buzzer_output
+            - delay: 150ms
+            - output.turn_off: buzzer_output
+            - delay: 250ms
+      - repeat:
+          count: !lambda 'return uzun;'
+          then:
+            - output.turn_on: buzzer_output
+            - delay: 700ms
+            - output.turn_off: buzzer_output
+            - delay: 250ms
+      - delay: 2s     # art arda gelen diziler birbirine karışmasın
+
+time:
+  - platform: homeassistant
+    id: homeassistant_time
+output:
+  - platform: template
+    id: pid_cikis
+    type: float
+    write_action:
+      - lambda: 'id(pid_duty) = state;'
+  - platform: gpio
+    pin: GPIO0
+    id: buzzer_output
+    inverted: false
+
+i2c:
+  sda: GPIO4
+  scl: GPIO5
+  scan: true
+  frequency: 800khz
+  timeout: 10ms
+
+sensor:
+  - platform: uptime
+    name: "Uptime"
+    update_interval: 60s
+    unit_of_measurement: "dk"
+    filters:
+      - lambda: return x / 60.0;
+
+  - platform: wifi_signal
+    name: "WiFi Signal dB"
+    id: wifi_signal_db
+    update_interval: 300s
+    entity_category: "diagnostic"
+
+  - platform: copy
+    source_id: wifi_signal_db
+    name: "WiFi Signal Percent"
+    filters:
+      - lambda: return min(max(2 * (x + 100.0), 0.0), 100.0);
+    unit_of_measurement: "%"
+    entity_category: "diagnostic"
+    device_class: signal_strength
+
+  - platform: sht3xd
+    address: 0x44
+    update_interval: 30s
+    heater_enabled: false
+    temperature:
+      id: temperature
+      name: "Temperature"
+      accuracy_decimals: 2
+      on_raw_value:
+        - lambda: 'id(sensor_son_ok) = millis();'
+      filters:
+        - lambda: return x + id(sicaklik_ofset).state;   # HA'dan ayarlanan fark
+        - sliding_window_moving_average:
+            window_size: 5
+            send_every: 1
+        - heartbeat: 30s
+    humidity:
+      id: humidity
+      name: "Humidity"
+      accuracy_decimals: 2
+      filters:
+        - exponential_moving_average:
+            alpha: 0.1
+            send_every: 6
+        - heartbeat: 180s
+
+  # Yedek iç sıcaklık (Home Assistant'tan); SHT3x kopunca kullanılır
+  - platform: homeassistant
+    id: ortalama_sicaklik
+    entity_id: sensor.ortalama_sicaklik
+    internal: true
+
+  # PID'in kullandığı sıcaklık: SHT3x taze ise o, değilse (HA bağlıysa) yedek sensör
+  - platform: template
+    id: etkin_sicaklik
+    name: "Etkin Sıcaklık"
+    unit_of_measurement: "°C"
+    device_class: temperature
+    accuracy_decimals: 2
+    update_interval: 30s
+    lambda: |-
+      bool taze = (millis() - id(sensor_son_ok)) <= (uint32_t)(id(sensor_to).state * 60000.0f) && !isnan(id(temperature).state);
+      id(yedek_sensor_aktif) = false;
+      if (taze) return id(temperature).state;
+      float y = id(ortalama_sicaklik).state;
+      if (api::global_api_server->is_connected(true) && !isnan(y)) {
+        id(yedek_sensor_aktif) = true;
+        return y;
+      }
+      return NAN;
+
+  # Dış sıcaklık (Home Assistant'tan)
+  - platform: homeassistant
+    id: dis_sicaklik
+    entity_id: sensor.gemliktemp
+    internal: true
+
+  # PID izleme
+  - platform: pid
+    climate_id: termostat
+    name: "PID Çıkış"
+    type: HEAT
+  - platform: pid
+    climate_id: termostat
+    id: kp_s
+    name: "PID Kp (aktif)"
+    type: KP
+    entity_category: diagnostic
+  - platform: pid
+    climate_id: termostat
+    id: ki_s
+    name: "PID Ki (aktif)"
+    type: KI
+    accuracy_decimals: 6
+    entity_category: diagnostic
+  - platform: pid
+    climate_id: termostat
+    id: kd_s
+    name: "PID Kd (aktif)"
+    type: KD
+    entity_category: diagnostic
+
+# ---------------- PID TERMOSTAT ----------------
+# PID 0-1 arası bir "görev oranı" üretir (pid_cikis).
+# Aşağıdaki interval bunu 15 dk'lık döngüde röleyi açıp kapatarak uygular.
+climate:
+  - platform: pid
+    id: termostat
+    name: "Termostat"
+    sensor: etkin_sicaklik
+    default_target_temperature: 21 °C
+    heat_output: pid_cikis
+    visual:
+      min_temperature: 5
+      max_temperature: 30
+      temperature_step: 0.1
+    control_parameters:
+      kp: 0.5
+      ki: 0.00005
+      kd: 0.0
+      max_integral: 0.6
+
+binary_sensor:
+  # Rölenin gerçek durumu (röleden okunur, HA gerekmez)
+  - platform: template
+    id: role_durumu
+    name: "Röle Durumu"
+  - platform: template
+    id: role_baglanti
+    name: "Röle Bağlantısı"
+    device_class: connectivity
+    on_press:
+      - script.execute: role_ayar_gonder    # röle (yeniden) bağlanınca ayarlarını gönder
+
+  # Autotune çalışıyor mu? (HA'da Açık = çalışıyor)
+  - platform: template
+    id: autotune_calisiyor
+    name: "PID Autotune Çalışıyor"
+    icon: "mdi:auto-fix"
+    lambda: 'return id(autotune_dk) > 0;'
+
+  # Dış sıcaklık yüzünden sistem bekletiliyor mu?
+  - platform: template
+    id: dis_kilit_bs
+    name: "Dış Sıcaklık Kilidi"
+    icon: "mdi:weather-sunny-off"
+    lambda: 'return id(dis_kilit);'
+
+interval:
+  # Rölenin yedek ağındaysak 10 dk'da bir yeniden başlat; router geri geldiyse ona döner
+  - interval: 10min
+    then:
+      - if:
+          condition:
+            lambda: 'return id(ssid_ts).state == "kombilink-role";'
+          then:
+            - lambda: 'App.safe_reboot();'
+
+  # Autotune süresi sayacı (dakika)
+  - interval: 1min
+    then:
+      - lambda: 'if (id(autotune_dk) > 0) id(autotune_dk)--;'
+
+  # Autotune bitince bulunan Kp/Ki/Kd'yi kalıcı sayı kutularına kaydet
+  - interval: 5s
+    then:
+      - lambda: |-
+          if (id(autotune_dk) <= 0) { id(at_say) = 0; return; }
+          float kp = id(kp_s).state;
+          float ki = id(ki_s).state * 100000.0f;
+          float kd = id(kd_s).state;
+          if (isnan(kp) || isnan(ki) || isnan(kd)) return;
+          bool fark = fabsf(kp - id(kp_num).state) > 0.001f ||
+                      fabsf(ki - id(ki_num).state) > 0.01f ||
+                      fabsf(kd - id(kd_num).state) > 0.01f;
+          if (!fark) { id(at_say) = 0; return; }
+          if (++id(at_say) < 2) return;   // iki ölçümde de farklıysa autotune bitmiştir
+          id(at_say) = 0;
+          id(autotune_dk) = 0;
+          ESP_LOGI("autotune", "Sonuc kaydedildi: kp=%.4f ki=%.7f kd=%.3f", kp, ki / 100000.0f, kd);
+          id(kp_num).make_call().set_value(kp).perform();
+          id(ki_num).make_call().set_value(ki).perform();
+          id(kd_num).make_call().set_value(kd).perform();
+
+  # Her 30 sn: istenen durumu röleye tekrar bildir + watchdog'u besle
+  - interval: 30s
+    then:
+      - script.execute: role_uygula
+
+  # ---- BUZZER UYARILARI (yalnızca gündüz saatlerinde, "Buzzer Sustur" ile susturulabilir) ----
+  # Her dakika bir tık; her uyarı kendi aralığında (dakika) tekrarlanır. Aralıklar HA'dan ayarlanır.
+  - interval: 1min
+    then:
+      - lambda: 'id(dk_say)++;'
+
+      # Röle bağlantısı yoksa: 3 kısa bip
+      - if:
+          condition:
+            lambda: |-
+              auto t = id(homeassistant_time).now();
+              if (!t.is_valid() || t.hour < (int) id(gunduz_bas_n).state || t.hour >= (int) id(gunduz_bit_n).state) return false;
+              if (id(buzzer_sustur)) return false;
+              uint32_t per = (uint32_t) id(uyari_role_dk).state; if (per < 1) per = 1;
+              if (id(dk_say) % per != 0) return false;
+              return !(id(role_baglanti).has_state() && id(role_baglanti).state);
+          then:
+            - script.execute:
+                id: bip_dizisi
+                kisa: 3
+                uzun: 0
+
+      # Sensör okunamıyorsa: 2 kısa bip
+      - if:
+          condition:
+            lambda: |-
+              auto t = id(homeassistant_time).now();
+              if (!t.is_valid() || t.hour < (int) id(gunduz_bas_n).state || t.hour >= (int) id(gunduz_bit_n).state) return false;
+              if (id(buzzer_sustur)) return false;
+              uint32_t per = (uint32_t) id(uyari_sensor_dk).state; if (per < 1) per = 1;
+              if ((id(dk_say) + 7) % per != 0) return false;
+              return (millis() - id(sensor_son_ok)) > (uint32_t)(id(sensor_to).state * 60000.0f) || isnan(id(temperature).state);
+          then:
+            - script.execute:
+                id: bip_dizisi
+                kisa: 2
+                uzun: 0
+
+      # Yedek ağdaysa (router yok): 1 kısa + 1 uzun bip
+      - if:
+          condition:
+            lambda: |-
+              auto t = id(homeassistant_time).now();
+              if (!t.is_valid() || t.hour < (int) id(gunduz_bas_n).state || t.hour >= (int) id(gunduz_bit_n).state) return false;
+              if (id(buzzer_sustur)) return false;
+              uint32_t per = (uint32_t) id(uyari_yedek_dk).state; if (per < 1) per = 1;
+              if ((id(dk_say) + 3) % per != 0) return false;
+              return id(ssid_ts).state == "kombilink-role";
+          then:
+            - script.execute:
+                id: bip_dizisi
+                kisa: 1
+                uzun: 1
+
+  # Hata kalmadıysa susturmayı sıfırla (sonraki hata yine öter)
+  - interval: 1min
+    then:
+      - lambda: |-
+          bool role_ok = id(role_baglanti).has_state() && id(role_baglanti).state;
+          bool sensor_ok = (millis() - id(sensor_son_ok)) <= (uint32_t)(id(sensor_to).state * 60000.0f) && !isnan(id(temperature).state);
+          bool yedek = id(ssid_ts).state == "kombilink-role";
+          if (role_ok && sensor_ok && !yedek) id(buzzer_sustur) = false;
+
+  # Rölenin durumunu oku
+  - interval: 30s
+    startup_delay: 15s
+    then:
+      - http_request.get:
+          url: !lambda |-
+            return (id(ssid_ts).state == "kombilink-role") ? "http://192.168.4.1/switch/Relay" : "http://192.168.2.19/switch/Relay";
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  id(role_baglanti).publish_state(true);
+                  json::parse_json(body, [](JsonObject root) -> bool {
+                    bool on = strcmp(root["state"] | "OFF", "ON") == 0;
+                    id(role_durumu).publish_state(on);
+                    return true;
+                  });
+          on_error:
+            - lambda: 'id(role_baglanti).publish_state(false);'
+
+globals:
+  - id: komut_acik
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: son_kapanma_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+  - id: dk_say
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+  - id: yedek_sensor_aktif
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: dis_kilit
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: sensor_son_ok
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+  - id: buzzer_sustur
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: at_say
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: autotune_dk
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: pid_duty
+    type: float
+    restore_value: no
+    initial_value: '0.0'
+  - id: display_counter
+    type: int
+    restore_value: no
+    initial_value: '0'
+
+display:
+  - platform: tm1637
+    id: tm1637_display
+    clk_pin: GPIO14
+    dio_pin: GPIO12
+    length: 4
+    intensity: 1
+    update_interval: 3s
+    lambda: |-
+      id(display_counter)++;
+      // Ek sayfalar: autotune sürerken "Auto", yedek sensör kullanılırken "Hoci"
+      int ek = 0;
+      int sayfa_auto = -1, sayfa_yedek = -1;
+      if (id(autotune_dk) > 0) sayfa_auto = 4 + ek++;
+      if (id(yedek_sensor_aktif)) sayfa_yedek = 4 + ek++;
+      int sayfa = id(display_counter) % (4 + ek);
+      if (sayfa == sayfa_auto) {
+        it.print("Auto");
+      } else if (sayfa == sayfa_yedek) {
+        it.print("Hoci");
+      } else if (sayfa == 0) {
+        float t = id(etkin_sicaklik).state;
+        if (isnan(t)) it.print("----"); else it.printf("%.1fC", t);
+      } else if (sayfa == 1) {
+        it.printf("%3.0f", id(humidity).state);
+      } else if (sayfa == 2) {
+        if (id(homeassistant_time).now().is_valid()) {
+          it.strftime("%H%M", id(homeassistant_time).now());
+        } else {
+          it.print("----");
+        }
+      } else {
+        if (id(role_baglanti).has_state() && id(role_baglanti).state && id(role_durumu).has_state()) {
+          if (id(role_durumu).state) {
+            it.print("On  ");
+          } else {
+            it.print("OFF ");
+          }
+        } else {
+          it.print("norl");
+        }
+      }
+
+select:
+  - platform: template
+    id: zorla_sel
+    name: "Röle Zorlama"
+    icon: "mdi:flash"
+    options:
+      - "Otomatik"
+      - "Zorla Açık"
+      - "Zorla Kapalı"
+    initial_option: "Otomatik"
+    optimistic: true
+    restore_value: false      # elektrik gidip gelince güvenlik için Otomatik'e döner
+    on_value:
+      - if:
+          condition:
+            lambda: 'return i != 0;'
+          then:
+            - script.execute: zorla_zamanlayici
+          else:
+            - script.stop: zorla_zamanlayici
+      - script.execute: role_uygula
+
+number:
+  - platform: template
+    id: kp_num
+    name: "PID Kp"
+    optimistic: true
+    restore_value: true
+    initial_value: 0.5
+    min_value: 0.0
+    max_value: 10.0
+    step: 0.05
+    mode: box
+    entity_category: config
+    set_action:
+      - climate.pid.set_control_parameters:
+          id: termostat
+          kp: !lambda 'return x;'
+          ki: !lambda 'return id(ki_num).state * 0.00001f;'
+          kd: !lambda 'return id(kd_num).state;'
+
+  # Ki çok küçük bir sayı olduğu için 0.00001 biriminde girilir (5 = 0.00005)
+  - platform: template
+    id: ki_num
+    name: "PID Ki (x0.00001)"
+    optimistic: true
+    restore_value: true
+    initial_value: 5.0
+    min_value: 0.0
+    max_value: 5000.0
+    step: 0.5
+    mode: box
+    entity_category: config
+    set_action:
+      - climate.pid.set_control_parameters:
+          id: termostat
+          kp: !lambda 'return id(kp_num).state;'
+          ki: !lambda 'return x * 0.00001f;'
+          kd: !lambda 'return id(kd_num).state;'
+
+  - platform: template
+    id: kd_num
+    name: "PID Kd"
+    optimistic: true
+    restore_value: true
+    initial_value: 0.0
+    min_value: 0.0
+    max_value: 5000.0
+    step: 1.0
+    mode: box
+    entity_category: config
+    set_action:
+      - climate.pid.set_control_parameters:
+          id: termostat
+          kp: !lambda 'return id(kp_num).state;'
+          ki: !lambda 'return id(ki_num).state * 0.00001f;'
+          kd: !lambda 'return x;'
+
+  - platform: template
+    id: cycle_num
+    name: "Röle Döngü Süresi"
+    optimistic: true
+    restore_value: true
+    initial_value: 15
+    min_value: 2
+    max_value: 60
+    step: 1
+    unit_of_measurement: "dk"
+    mode: box
+    entity_category: config
+
+  # Röle kapandıktan sonra tekrar açılmadan önce beklenecek en az süre (sık aç-kapa'yı önler)
+  - platform: template
+    id: role_min_kapali
+    name: "Röle Minimum Kapalı Kalma Süresi"
+    icon: "mdi:timer-pause-outline"
+    optimistic: true
+    restore_value: true
+    initial_value: 2
+    min_value: 0
+    max_value: 120
+    step: 0.1
+    unit_of_measurement: "dk"
+    mode: box
+    entity_category: config
+
+  # ---- Eskiden dosyada gömülü olan ayarlar (hepsi HA'dan değiştirilir, kalıcıdır) ----
+  - platform: template
+    id: dis_histerezis
+    name: "Dış Sıcaklık Histerezis"
+    optimistic: true
+    restore_value: true
+    initial_value: 0.5
+    min_value: 0.1
+    max_value: 5
+    step: 0.1
+    mode: box
+    entity_category: config
+    unit_of_measurement: "°C"
+    icon: "mdi:thermometer-lines"
+
+  - platform: template
+    id: sensor_to
+    name: "Sensör Zaman Aşımı"
+    optimistic: true
+    restore_value: true
+    initial_value: 5
+    min_value: 1
+    max_value: 60
+    step: 1
+    mode: box
+    entity_category: config
+    unit_of_measurement: "dk"
+    icon: "mdi:timer-alert-outline"
+
+  - platform: template
+    id: zorla_sure_dk
+    name: "Zorlama Otomatik Dönüş Süresi"
+    optimistic: true
+    restore_value: true
+    initial_value: 120
+    min_value: 5
+    max_value: 1440
+    step: 5
+    mode: box
+    entity_category: config
+    unit_of_measurement: "dk"
+    icon: "mdi:timer-outline"
+
+  - platform: template
+    id: pid_alt
+    name: "Röle Alt Oran Eşiği"
+    optimistic: true
+    restore_value: true
+    initial_value: 10
+    min_value: 0
+    max_value: 50
+    step: 1
+    mode: box
+    entity_category: config
+    unit_of_measurement: "%"
+    icon: "mdi:arrow-collapse-down"
+
+  - platform: template
+    id: pid_ust
+    name: "Röle Üst Oran Eşiği"
+    optimistic: true
+    restore_value: true
+    initial_value: 97
+    min_value: 50
+    max_value: 100
+    step: 1
+    mode: box
+    entity_category: config
+    unit_of_measurement: "%"
+    icon: "mdi:arrow-collapse-up"
+
+  - platform: template
+    id: autotune_sure
+    name: "PID Autotune Azami Süre"
+    optimistic: true
+    restore_value: true
+    initial_value: 1440
+    min_value: 60
+    max_value: 2880
+    step: 10
+    mode: box
+    entity_category: config
+    unit_of_measurement: "dk"
+    icon: "mdi:timer-sand"
+
+  - platform: template
+    id: gunduz_bas_n
+    name: "Buzzer Gündüz Başlangıç Saati"
+    optimistic: true
+    restore_value: true
+    initial_value: 9
+    min_value: 0
+    max_value: 23
+    step: 1
+    mode: box
+    entity_category: config
+    unit_of_measurement: "saat"
+    icon: "mdi:weather-sunset-up"
+
+  - platform: template
+    id: gunduz_bit_n
+    name: "Buzzer Gündüz Bitiş Saati"
+    optimistic: true
+    restore_value: true
+    initial_value: 21
+    min_value: 1
+    max_value: 24
+    step: 1
+    mode: box
+    entity_category: config
+    unit_of_measurement: "saat"
+    icon: "mdi:weather-sunset-down"
+
+  - platform: template
+    id: uyari_role_dk
+    name: "Röle Bağlantı Uyarı Aralığı"
+    optimistic: true
+    restore_value: true
+    initial_value: 15
+    min_value: 1
+    max_value: 240
+    step: 1
+    mode: box
+    entity_category: config
+    unit_of_measurement: "dk"
+    icon: "mdi:bell-ring-outline"
+
+  - platform: template
+    id: uyari_sensor_dk
+    name: "Sensör Uyarı Aralığı"
+    optimistic: true
+    restore_value: true
+    initial_value: 15
+    min_value: 1
+    max_value: 240
+    step: 1
+    mode: box
+    entity_category: config
+    unit_of_measurement: "dk"
+    icon: "mdi:bell-ring-outline"
+
+  - platform: template
+    id: uyari_yedek_dk
+    name: "Yedek Ağ Uyarı Aralığı"
+    optimistic: true
+    restore_value: true
+    initial_value: 10
+    min_value: 1
+    max_value: 240
+    step: 1
+    mode: box
+    entity_category: config
+    unit_of_measurement: "dk"
+    icon: "mdi:bell-ring-outline"
+
+  - platform: template
+    id: ekran_parlak
+    name: "Ekran Parlaklığı"
+    optimistic: true
+    restore_value: true
+    initial_value: 1
+    min_value: 0
+    max_value: 7
+    step: 1
+    mode: box
+    entity_category: config
+    icon: "mdi:brightness-6"
+    set_action:
+      - lambda: 'id(tm1637_display).set_intensity((uint8_t) x);'
+
+  - platform: template
+    id: role_haber_bekleme
+    name: "Röle: Yedek Döngüye Geçme Süresi"
+    optimistic: true
+    restore_value: true
+    initial_value: 3
+    min_value: 1
+    max_value: 240
+    step: 1
+    mode: box
+    entity_category: config
+    unit_of_measurement: "dk"
+    icon: "mdi:timer-cog-outline"
+    set_action:
+      - script.execute:
+          id: role_gonder
+          yol: !lambda 'return std::string("/number/HaberBekleme/set?value=") + std::to_string((int) x);'
+
+  - platform: template
+    id: role_yedek_kapali
+    name: "Röle: Yedek Döngü Kapalı Süresi"
+    optimistic: true
+    restore_value: true
+    initial_value: 15
+    min_value: 1
+    max_value: 240
+    step: 1
+    mode: box
+    entity_category: config
+    unit_of_measurement: "dk"
+    icon: "mdi:timer-cog-outline"
+    set_action:
+      - script.execute:
+          id: role_gonder
+          yol: !lambda 'return std::string("/number/YedekKapali/set?value=") + std::to_string((int) x);'
+
+  - platform: template
+    id: role_yedek_acik
+    name: "Röle: Yedek Döngü Açık Süresi"
+    optimistic: true
+    restore_value: true
+    initial_value: 15
+    min_value: 1
+    max_value: 240
+    step: 1
+    mode: box
+    entity_category: config
+    unit_of_measurement: "dk"
+    icon: "mdi:timer-cog-outline"
+    set_action:
+      - script.execute:
+          id: role_gonder
+          yol: !lambda 'return std::string("/number/YedekAcik/set?value=") + std::to_string((int) x);'
+
+  # SHT3x ölçümüne eklenen fark (mevcut kalibrasyona ek). Değişince bir sonraki okumada (<=30 sn) uygulanır
+  - platform: template
+    id: sicaklik_ofset
+    name: "Sıcaklık Kalibrasyon Farkı"
+    icon: "mdi:thermometer-plus"
+    optimistic: true
+    restore_value: true
+    initial_value: -2.6      # eski sabit düzeltme (25.9 -> 23.3) yerine
+    min_value: -10
+    max_value: 10
+    step: 0.05
+    unit_of_measurement: "°C"
+    mode: box
+    entity_category: config
+
+  # Dış sıcaklık bu değerin üstündeyse sistem kapalı bekler
+  - platform: template
+    id: dis_esik
+    name: "Dış Sıcaklık Eşiği"
+    icon: "mdi:thermometer-high"
+    optimistic: true
+    restore_value: true
+    initial_value: 20
+    min_value: -10
+    max_value: 40
+    step: 0.1
+    unit_of_measurement: "°C"
+    device_class: temperature
+    mode: box
+    set_action:
+      - script.execute: role_uygula
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: "IP Adresi"
+    ssid:
+      id: ssid_ts
+      name: "SSID"
+
+switch:
+  # Dış sıcaklık takibini açıp kapatır; elektrik gidip gelince son durumunu hatırlar
+  - platform: template
+    id: dis_takip
+    name: "Dış Sıcaklığı Takip Et"
+    icon: "mdi:thermometer-auto"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    turn_on_action:
+      - script.execute: role_uygula
+    turn_off_action:
+      - script.execute: role_uygula
+
+  - platform: output
+    name: "Kombilink Buzzer"
+    id: buzzer_switch
+    output: buzzer_output
+    restore_mode: ALWAYS_OFF
+
+button:
+  - platform: restart
+    name: "Restart Nodemcu"
+    entity_category: config
+    icon: "mdi:restart"
+
+  # Hata bip'lerini susturur. Hata düzelince otomatik olarak yeniden devreye girer.
+  - platform: template
+    name: "Buzzer Sustur"
+    icon: "mdi:volume-off"
+    on_press:
+      - globals.set:
+          id: buzzer_sustur
+          value: 'true'
+      - script.stop: bip_dizisi
+      - output.turn_off: buzzer_output
+
+  # Röle kartını HA'dan yeniden başlatır (röle HA'ya bağlı değil, komut anakart üzerinden gider)
+  - platform: template
+    name: "Röle Yeniden Başlat"
+    entity_category: config
+    icon: "mdi:restart-alert"
+    on_press:
+      - script.execute:
+          id: role_gonder
+          yol: "/button/Restart/press"
+
+  # Autotune: en fazla 24 saat sürer. Sonuç (Kp/Ki/Kd) loglarda ve "PID ... (aktif)" sensörlerinde görünür.
+  - platform: template
+    name: "PID Autotune Başlat"
+    entity_category: config
+    icon: "mdi:auto-fix"
+    on_press:
+      - globals.set:
+          id: autotune_dk
+          value: !lambda 'return (int) id(autotune_sure).state;'
+      - climate.pid.autotune: termostat
+
+  - platform: template
+    name: "PID Autotune İptal (yeniden başlatır)"
+    entity_category: config
+    icon: "mdi:cancel"
+    on_press:
+      - lambda: |-
+          id(autotune_dk) = 0;
+          App.safe_reboot();
+
+web_server:
+  auth:
+    username: !secret web_username
+    password: !secret web_password
+    type: digest

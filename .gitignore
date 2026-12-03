@@ -1,0 +1,8 @@
+# Gizli bilgiler
+secrets.yaml
+esphome/secrets.yaml
+
+# ESPHome derleme çıktıları
+.esphome/
+*.bin
+__pycache__/

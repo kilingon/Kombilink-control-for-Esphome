@@ -1,0 +1,31 @@
+name: ESPHome kontrol
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  derle:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dosya: [kombilink-anakart.yaml, kombilink-relay.yaml]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ESPHome kur
+        run: pip install esphome
+      - name: Örnek secrets hazırla (sahte değerler)
+        working-directory: esphome
+        run: |
+          cp secrets.yaml.example secrets.yaml
+          sed -i 's|BURAYA_32_BAYTLIK_BASE64_ANAHTAR|Jnq9Y9QlvIEQu9uccfn3/j58HrI8a+kpc5D+4IO0DB8=|' secrets.yaml
+      - name: Yapılandırmayı doğrula
+        working-directory: esphome
+        run: esphome config ${{ matrix.dosya }}
+      - name: Derle
+        working-directory: esphome
+        run: esphome compile ${{ matrix.dosya }}
