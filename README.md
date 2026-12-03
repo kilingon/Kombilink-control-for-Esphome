@@ -60,7 +60,7 @@ docs/images/               # README ekran görüntüleri
 | Anakartla röle arasında 3 dk haber yok | Röle kendi yedek döngüsüne girer (varsayılan 15 dk kapalı / 15 dk açık). Anakart gelince döngü durur. |
 | Router yok | Röle kendi ağını (`kombilink-role`) açar, anakart ona geçer ve kontrol sürer. |
 | SHT3x okunamıyor (5 dk) | PID yedek sensörü kullanır (`sensor.ortalama_sicaklik`). Yedek de yoksa röle yedek döngüye geçer. |
-| Röle yeni kapandı | Minimum kapalı kalma süresi dolmadan tekrar açılmaz. |
+| Röle yeni açıldı | En az **Minimum Çalışma Süresi** (varsayılan 5 dk) kadar çalışır, sık aç-kapa yapmaz. Zorla Kapalı, termostatı kapatma, sensör kaybı ve autotune bunu atlar. |
 | Dış sıcaklık eşiğin üstünde | Sistem kapalı bekler (`sensor.gemliktemp`, HA bağlı değilse uygulanmaz). |
 | Elektrik gidip gelme | Tüm ayarlar kalıcıdır. Yalnızca "Röle Zorlama" Otomatik'e döner. |
 
@@ -80,7 +80,7 @@ docs/images/               # README ekran görüntüleri
 - **Dış Sıcaklığı Takip Et** (anahtar), **Dış Sıcaklık Eşiği**, **Dış Sıcaklık Kilidi**
 - **PID Kp / Ki / Kd**, **PID Autotune Başlat / İptal**, **PID Autotune Çalışıyor**
 - **Sıcaklık Kalibrasyon Farkı** (varsayılan -2.6 °C)
-- Süre/eşik ayarları: döngü süresi, minimum kapalı kalma süresi, sensör zaman aşımı, alt/üst oran eşiği, buzzer saatleri ve uyarı aralıkları, ekran parlaklığı
+- Süre/eşik ayarları: döngü süresi, minimum çalışma süresi, sensör zaman aşımı, alt/üst oran eşiği, buzzer saatleri ve uyarı aralıkları, ekran parlaklığı
 - Röle kartının yedek döngü süreleri (anakart röleye gönderir)
 - **Röle Yeniden Başlat**, **Restart Nodemcu**
 

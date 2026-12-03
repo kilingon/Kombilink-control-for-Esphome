@@ -147,34 +147,36 @@ script:
               float faz = (millis() % periyot) / (float)periyot;
               return faz < duty;
           then:
-            # Röle az önce kapandıysa, minimum kapalı kalma süresi dolana kadar açma.
-            # (Zorla Açık ve autotune bu bekleme süresini atlar.)
-            - if:
-                condition:
-                  lambda: |-
-                    if (id(komut_acik)) return true;                          // zaten açık
-                    if (id(zorla_sel).active_index().value_or(0) == 1) return true;
-                    if (id(autotune_dk) > 0) return true;
-                    if (id(son_kapanma_ms) == 0) return true;                // henüz kapanma olmadı
-                    return (millis() - id(son_kapanma_ms)) >= (uint32_t)(id(role_min_kapali).state * 60000.0f);
-                then:
-                  - lambda: 'id(komut_acik) = true;'
-                  - script.execute:
-                      id: role_gonder
-                      yol: "/switch/Relay/turn_on"
-                else:
-                  - script.execute:
-                      id: role_gonder
-                      yol: "/switch/Relay/turn_off"
-          else:
             - lambda: |-
-                if (id(komut_acik)) {
-                  id(komut_acik) = false;
-                  id(son_kapanma_ms) = millis() | 1;   // kapanma anını kaydet
+                if (!id(komut_acik)) {
+                  id(komut_acik) = true;
+                  id(son_acilma_ms) = millis() | 1;   // açılış anını kaydet
                 }
             - script.execute:
                 id: role_gonder
-                yol: "/switch/Relay/turn_off"
+                yol: "/switch/Relay/turn_on"
+          else:
+            # Röle açıldıktan sonra minimum çalışma süresi dolmadan kapatma (sık aç-kapa kombiyi yıpratır).
+            # İstisnalar: Zorla Kapalı, termostatı Kapalı moduna alma, sensör yok (güvenlik), autotune.
+            - if:
+                condition:
+                  lambda: |-
+                    if (!id(komut_acik)) return false;
+                    if (id(zorla_sel).active_index().value_or(0) != 0) return false;
+                    if (id(termostat).mode != CLIMATE_MODE_HEAT) return false;
+                    if (isnan(id(etkin_sicaklik).state)) return false;
+                    if (id(autotune_dk) > 0) return false;
+                    if (id(son_acilma_ms) == 0) return false;
+                    return (millis() - id(son_acilma_ms)) < (uint32_t)(id(role_min_calisma).state * 60000.0f);
+                then:
+                  - script.execute:       # süre dolmadı: açık kalmaya devam et
+                      id: role_gonder
+                      yol: "/switch/Relay/turn_on"
+                else:
+                  - lambda: 'id(komut_acik) = false;'
+                  - script.execute:
+                      id: role_gonder
+                      yol: "/switch/Relay/turn_off"
       - script.execute:
           id: role_gonder
           yol: "/button/Heartbeat/press"
@@ -513,7 +515,7 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
-  - id: son_kapanma_ms
+  - id: son_acilma_ms
     type: uint32_t
     restore_value: no
     initial_value: '0'
@@ -688,16 +690,16 @@ number:
     mode: box
     entity_category: config
 
-  # Röle kapandıktan sonra tekrar açılmadan önce beklenecek en az süre (sık aç-kapa'yı önler)
+  # Röle açıldıktan sonra en az bu kadar çalışır (sık aç-kapa kombiyi yıpratmasın)
   - platform: template
-    id: role_min_kapali
-    name: "Röle Minimum Kapalı Kalma Süresi"
-    icon: "mdi:timer-pause-outline"
+    id: role_min_calisma
+    name: "Röle Minimum Çalışma Süresi"
+    icon: "mdi:timer-play-outline"
     optimistic: true
     restore_value: true
-    initial_value: 2
+    initial_value: 5
     min_value: 0
-    max_value: 120
+    max_value: 60
     step: 0.1
     unit_of_measurement: "dk"
     mode: box
