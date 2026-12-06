@@ -239,6 +239,32 @@ script:
           action: persistent_notification.dismiss
           data:
             notification_id: kombilink_sensor
+  - id: bildir_autotune_basladi
+    then:
+      - homeassistant.action:
+          action: persistent_notification.create
+          data:
+            notification_id: kombilink_autotune
+            title: "Kombilink: PID autotune başladı"
+            message: !lambda |-
+              char b[200];
+              snprintf(b, sizeof(b), "Autotune sürerken röle hedef sıcaklık etrafında açılıp kapanır, hedefi değiştirme. En fazla %d saat sürer.", (int) (id(autotune_sure).state / 60.0f));
+              return std::string(b);
+  - id: bildir_autotune_bitti
+    then:
+      - homeassistant.action:
+          action: persistent_notification.create
+          data:
+            notification_id: kombilink_autotune
+            title: !lambda 'return std::string(id(at_basarili) ? "Kombilink: PID autotune tamamlandı" : "Kombilink: PID autotune sonuçsuz bitti");'
+            message: !lambda |-
+              char b[220];
+              if (id(at_basarili)) {
+                snprintf(b, sizeof(b), "Yeni değerler kaydedildi: Kp=%.3f, Ki=%.7f, Kd=%.1f. Termostat bu değerlerle çalışıyor.", id(kp_num).state, id(ki_num).state * 0.00001f, id(kd_num).state);
+              } else {
+                snprintf(b, sizeof(b), "Autotune sonuç vermeden sona erdi (azami süre doldu). Mevcut PID değerleri değişmedi.");
+              }
+              return std::string(b);
   - id: bildir_router
     then:
       - homeassistant.action:
@@ -445,6 +471,10 @@ binary_sensor:
     name: "PID Autotune Çalışıyor"
     icon: "mdi:auto-fix"
     lambda: 'return id(autotune_dk) > 0;'
+    on_press:
+      - script.execute: bildir_autotune_basladi
+    on_release:
+      - script.execute: bildir_autotune_bitti
 
   # Dış sıcaklık yüzünden sistem bekletiliyor mu?
   - platform: template
@@ -484,6 +514,7 @@ interval:
           if (++id(at_say) < 2) return;   // iki ölçümde de farklıysa autotune bitmiştir
           id(at_say) = 0;
           id(autotune_dk) = 0;
+          id(at_basarili) = true;
           ESP_LOGI("autotune", "Sonuc kaydedildi: kp=%.4f ki=%.7f kd=%.3f", kp, ki / 100000.0f, kd);
           id(kp_num).make_call().set_value(kp).perform();
           id(ki_num).make_call().set_value(ki).perform();
@@ -521,6 +552,10 @@ interval:
             - lambda: 'id(role_baglanti).publish_state(false);'
 
 globals:
+  - id: at_basarili
+    type: bool
+    restore_value: no
+    initial_value: 'false'
   - id: router_kesinti
     type: bool
     restore_value: yes
@@ -946,6 +981,9 @@ button:
     entity_category: config
     icon: "mdi:auto-fix"
     on_press:
+      - globals.set:
+          id: at_basarili
+          value: 'false'
       - globals.set:
           id: autotune_dk
           value: !lambda 'return (int) id(autotune_sure).state;'

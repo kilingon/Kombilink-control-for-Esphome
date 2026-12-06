@@ -88,6 +88,7 @@ docs/images/               # README ekran görüntüleri ve şemalar (SVG)
 | Sensör Hatası (SHT3x) | SHT3x, sensör zaman aşımı süresi (varsayılan 5 dk) boyunca okunamıyor |
 | Router Bağlantısı Yok (Yedek Ağ) | Anakart rölenin yedek ağında çalışıyor |
 
+- **Autotune** başlayınca ve bitince de bildirim gelir. Bitişte bulunan yeni Kp/Ki/Kd değerleri bildirimde yazar. Autotune'u iptal edersen (anakart yeniden başlar) bitiş bildirimi gelmez.
 - Bildirimlerin gelmesi için HA'da **Ayarlar → Cihazlar → ESPHome → cihaz → Yapılandır** altında **"Allow the device to perform Home Assistant actions"** seçeneği açık olmalıdır.
 - Router kesintisi sırasında HA'ya ulaşılamaz. Bu yüzden "router kesintisi yaşandı" bildirimi router geri geldikten sonra gelir.
 - Telefona bildirim göndermek için örnek otomasyon (varlık adlarını ve `notify` servisini kendi HA'na göre değiştir):
