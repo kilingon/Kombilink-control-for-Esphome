@@ -36,6 +36,24 @@ api:
     then:
       - delay: 100ms
       - output.turn_off: buzzer_output
+      # HA bağlandıktan bir süre sonra: sürmekte olan hataları ve geçmiş router kesintisini bildir
+      - delay: 15s
+      - if:
+          condition:
+            binary_sensor.is_on: hata_role
+          then:
+            - script.execute: bildir_role
+      - if:
+          condition:
+            binary_sensor.is_on: hata_sensor
+          then:
+            - script.execute: bildir_sensor
+      - if:
+          condition:
+            lambda: 'return id(router_kesinti) && id(ssid_ts).state != "kombilink-role";'
+          then:
+            - script.execute: bildir_router
+            - lambda: 'id(router_kesinti) = false;'
 
 ota:
   - platform: esphome
@@ -190,29 +208,45 @@ script:
           id: zorla_sel
           option: "Otomatik"
 
-  # Bip dizisi: önce "kisa" adet kısa, sonra "uzun" adet uzun bip
-  - id: bip_dizisi
-    mode: queued
-    max_runs: 4
-    parameters:
-      kisa: int
-      uzun: int
+  # ---- HA bildirimleri (kalıcı bildirim; hata düzelince otomatik kapanır) ----
+  # Gerekli: HA > Ayarlar > Cihazlar > ESPHome > bu cihaz > Yapılandır >
+  # "Allow the device to perform Home Assistant actions" açık olmalı.
+  - id: bildir_role
     then:
-      - repeat:
-          count: !lambda 'return kisa;'
-          then:
-            - output.turn_on: buzzer_output
-            - delay: 150ms
-            - output.turn_off: buzzer_output
-            - delay: 250ms
-      - repeat:
-          count: !lambda 'return uzun;'
-          then:
-            - output.turn_on: buzzer_output
-            - delay: 700ms
-            - output.turn_off: buzzer_output
-            - delay: 250ms
-      - delay: 2s     # art arda gelen diziler birbirine karışmasın
+      - homeassistant.action:
+          action: persistent_notification.create
+          data:
+            notification_id: kombilink_role
+            title: "Kombilink: röle bağlantısı yok"
+            message: "Anakart röle kartına ulaşamıyor. Röle yaklaşık 3 dk sonra kendi yedek döngüsüne (15 dk kapalı / 15 dk açık) geçer."
+  - id: kapat_role
+    then:
+      - homeassistant.action:
+          action: persistent_notification.dismiss
+          data:
+            notification_id: kombilink_role
+  - id: bildir_sensor
+    then:
+      - homeassistant.action:
+          action: persistent_notification.create
+          data:
+            notification_id: kombilink_sensor
+            title: "Kombilink: sıcaklık sensörü okunamıyor"
+            message: "SHT3x sensöründen veri alınamıyor. Isıtma yedek sensörle (sensor.ortalama_sicaklik) sürüyor; o da yoksa röle yedek döngüye geçer."
+  - id: kapat_sensor
+    then:
+      - homeassistant.action:
+          action: persistent_notification.dismiss
+          data:
+            notification_id: kombilink_sensor
+  - id: bildir_router
+    then:
+      - homeassistant.action:
+          action: persistent_notification.create
+          data:
+            notification_id: kombilink_router
+            title: "Kombilink: router kesintisi yaşandı"
+            message: "Anakart bir süre router'a bağlanamadı ve rölenin yedek ağında çalıştı. Kontrol sürdü ama bu sırada Home Assistant'a ulaşılamadı."
 
 time:
   - platform: homeassistant
@@ -372,6 +406,39 @@ binary_sensor:
     on_press:
       - script.execute: role_ayar_gonder    # röle (yeniden) bağlanınca ayarlarını gönder
 
+  # ---- Hata göstergeleri: HA'da "Sorun" olarak görünür, bildirim de gönderir ----
+  - platform: template
+    id: hata_role
+    name: "Röle Bağlantı Hatası"
+    device_class: problem
+    lambda: 'return !(id(role_baglanti).has_state() && id(role_baglanti).state);'
+    filters:
+      - delayed_on: 3min       # açılışta ve kısa kopmalarda uyarma
+      - delayed_off: 10s
+    on_press:
+      - script.execute: bildir_role
+    on_release:
+      - script.execute: kapat_role
+
+  - platform: template
+    id: hata_sensor
+    name: "Sensör Hatası (SHT3x)"
+    device_class: problem
+    lambda: 'return (millis() - id(sensor_son_ok)) > (uint32_t)(id(sensor_to).state * 60000.0f) || isnan(id(temperature).state);'
+    filters:
+      - delayed_on: 30s
+      - delayed_off: 10s
+    on_press:
+      - script.execute: bildir_sensor
+    on_release:
+      - script.execute: kapat_sensor
+
+  - platform: template
+    id: hata_router
+    name: "Router Bağlantısı Yok (Yedek Ağ)"
+    device_class: problem
+    lambda: 'return id(ssid_ts).state == "kombilink-role";'
+
   # Autotune çalışıyor mu? (HA'da Açık = çalışıyor)
   - platform: template
     id: autotune_calisiyor
@@ -427,68 +494,11 @@ interval:
     then:
       - script.execute: role_uygula
 
-  # ---- BUZZER UYARILARI (yalnızca gündüz saatlerinde, "Buzzer Sustur" ile susturulabilir) ----
-  # Her dakika bir tık; her uyarı kendi aralığında (dakika) tekrarlanır. Aralıklar HA'dan ayarlanır.
-  - interval: 1min
-    then:
-      - lambda: 'id(dk_say)++;'
-
-      # Röle bağlantısı yoksa: 3 kısa bip
-      - if:
-          condition:
-            lambda: |-
-              auto t = id(homeassistant_time).now();
-              if (!t.is_valid() || t.hour < (int) id(gunduz_bas_n).state || t.hour >= (int) id(gunduz_bit_n).state) return false;
-              if (id(buzzer_sustur)) return false;
-              uint32_t per = (uint32_t) id(uyari_role_dk).state; if (per < 1) per = 1;
-              if (id(dk_say) % per != 0) return false;
-              return !(id(role_baglanti).has_state() && id(role_baglanti).state);
-          then:
-            - script.execute:
-                id: bip_dizisi
-                kisa: 3
-                uzun: 0
-
-      # Sensör okunamıyorsa: 2 kısa bip
-      - if:
-          condition:
-            lambda: |-
-              auto t = id(homeassistant_time).now();
-              if (!t.is_valid() || t.hour < (int) id(gunduz_bas_n).state || t.hour >= (int) id(gunduz_bit_n).state) return false;
-              if (id(buzzer_sustur)) return false;
-              uint32_t per = (uint32_t) id(uyari_sensor_dk).state; if (per < 1) per = 1;
-              if ((id(dk_say) + 7) % per != 0) return false;
-              return (millis() - id(sensor_son_ok)) > (uint32_t)(id(sensor_to).state * 60000.0f) || isnan(id(temperature).state);
-          then:
-            - script.execute:
-                id: bip_dizisi
-                kisa: 2
-                uzun: 0
-
-      # Yedek ağdaysa (router yok): 1 kısa + 1 uzun bip
-      - if:
-          condition:
-            lambda: |-
-              auto t = id(homeassistant_time).now();
-              if (!t.is_valid() || t.hour < (int) id(gunduz_bas_n).state || t.hour >= (int) id(gunduz_bit_n).state) return false;
-              if (id(buzzer_sustur)) return false;
-              uint32_t per = (uint32_t) id(uyari_yedek_dk).state; if (per < 1) per = 1;
-              if ((id(dk_say) + 3) % per != 0) return false;
-              return id(ssid_ts).state == "kombilink-role";
-          then:
-            - script.execute:
-                id: bip_dizisi
-                kisa: 1
-                uzun: 1
-
-  # Hata kalmadıysa susturmayı sıfırla (sonraki hata yine öter)
+  # Yedek ağa düşüldüyse bunu hatırla (HA'ya ulaşınca bildirim göndermek için)
   - interval: 1min
     then:
       - lambda: |-
-          bool role_ok = id(role_baglanti).has_state() && id(role_baglanti).state;
-          bool sensor_ok = (millis() - id(sensor_son_ok)) <= (uint32_t)(id(sensor_to).state * 60000.0f) && !isnan(id(temperature).state);
-          bool yedek = id(ssid_ts).state == "kombilink-role";
-          if (role_ok && sensor_ok && !yedek) id(buzzer_sustur) = false;
+          if (id(ssid_ts).state == "kombilink-role") id(router_kesinti) = true;
 
   # Rölenin durumunu oku
   - interval: 30s
@@ -511,15 +521,15 @@ interval:
             - lambda: 'id(role_baglanti).publish_state(false);'
 
 globals:
+  - id: router_kesinti
+    type: bool
+    restore_value: yes
+    initial_value: 'false'
   - id: komut_acik
     type: bool
     restore_value: no
     initial_value: 'false'
   - id: son_acilma_ms
-    type: uint32_t
-    restore_value: no
-    initial_value: '0'
-  - id: dk_say
     type: uint32_t
     restore_value: no
     initial_value: '0'
@@ -535,10 +545,6 @@ globals:
     type: uint32_t
     restore_value: no
     initial_value: '0'
-  - id: buzzer_sustur
-    type: bool
-    restore_value: no
-    initial_value: 'false'
   - id: at_say
     type: int
     restore_value: no
@@ -791,76 +797,6 @@ number:
     icon: "mdi:timer-sand"
 
   - platform: template
-    id: gunduz_bas_n
-    name: "Buzzer Gündüz Başlangıç Saati"
-    optimistic: true
-    restore_value: true
-    initial_value: 9
-    min_value: 0
-    max_value: 23
-    step: 1
-    mode: box
-    entity_category: config
-    unit_of_measurement: "saat"
-    icon: "mdi:weather-sunset-up"
-
-  - platform: template
-    id: gunduz_bit_n
-    name: "Buzzer Gündüz Bitiş Saati"
-    optimistic: true
-    restore_value: true
-    initial_value: 21
-    min_value: 1
-    max_value: 24
-    step: 1
-    mode: box
-    entity_category: config
-    unit_of_measurement: "saat"
-    icon: "mdi:weather-sunset-down"
-
-  - platform: template
-    id: uyari_role_dk
-    name: "Röle Bağlantı Uyarı Aralığı"
-    optimistic: true
-    restore_value: true
-    initial_value: 15
-    min_value: 1
-    max_value: 240
-    step: 1
-    mode: box
-    entity_category: config
-    unit_of_measurement: "dk"
-    icon: "mdi:bell-ring-outline"
-
-  - platform: template
-    id: uyari_sensor_dk
-    name: "Sensör Uyarı Aralığı"
-    optimistic: true
-    restore_value: true
-    initial_value: 15
-    min_value: 1
-    max_value: 240
-    step: 1
-    mode: box
-    entity_category: config
-    unit_of_measurement: "dk"
-    icon: "mdi:bell-ring-outline"
-
-  - platform: template
-    id: uyari_yedek_dk
-    name: "Yedek Ağ Uyarı Aralığı"
-    optimistic: true
-    restore_value: true
-    initial_value: 10
-    min_value: 1
-    max_value: 240
-    step: 1
-    mode: box
-    entity_category: config
-    unit_of_measurement: "dk"
-    icon: "mdi:bell-ring-outline"
-
-  - platform: template
     id: ekran_parlak
     name: "Ekran Parlaklığı"
     optimistic: true
@@ -993,17 +929,6 @@ button:
     name: "Restart Nodemcu"
     entity_category: config
     icon: "mdi:restart"
-
-  # Hata bip'lerini susturur. Hata düzelince otomatik olarak yeniden devreye girer.
-  - platform: template
-    name: "Buzzer Sustur"
-    icon: "mdi:volume-off"
-    on_press:
-      - globals.set:
-          id: buzzer_sustur
-          value: 'true'
-      - script.stop: bip_dizisi
-      - output.turn_off: buzzer_output
 
   # Röle kartını HA'dan yeniden başlatır (röle HA'ya bağlı değil, komut anakart üzerinden gider)
   - platform: template
