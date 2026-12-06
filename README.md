@@ -29,6 +29,22 @@ Smart Thermostat gibi HA tabanlı çözümlerde HA veya internet gidince kontrol
 
 > ESP-01 kartında GPIO0 açılışta kısa süre dalgalanabilir. Isıtıcıyı sürerken bunu göz önünde bulundur.
 
+## Şemalar
+
+**Blok şeması**
+
+![Blok şeması](docs/images/blok-sema.svg)
+
+**Anakart bağlantıları (NodeMCU, SHT3x, TM1637, buzzer)**
+
+![Anakart bağlantı şeması](docs/images/baglanti-anakart.svg)
+
+**Röle kartı bağlantıları (ESP-01 röle modülü, kombi)**
+
+![Röle kartı bağlantı şeması](docs/images/baglanti-role.svg)
+
+> Bağlantı şemaları pin atamalarını yapılandırma dosyasından alır. Modül kartları ve güç/sürücü devreleri senin donanımına göre değişebilir, kablolamadan önce kendi modüllerinin etiketlerini kontrol et.
+
 ## Dosyalar
 
 ```
@@ -36,7 +52,7 @@ esphome/
   kombilink-anakart.yaml     # NodeMCU: sensör, PID, ekran, buzzer, tüm HA varlıkları
   kombilink-relay.yaml       # ESP-01: röle + güvenlik/yedek mantığı
   secrets.yaml.example       # secrets.yaml için şablon
-docs/images/               # README ekran görüntüleri
+docs/images/               # README ekran görüntüleri ve şemalar (SVG)
 .github/workflows/           # her gönderimde iki yapılandırmayı derler
 ```
 
@@ -64,11 +80,34 @@ docs/images/               # README ekran görüntüleri
 | Dış sıcaklık eşiğin üstünde | Sistem kapalı bekler (`sensor.gemliktemp`, HA bağlı değilse uygulanmaz). |
 | Elektrik gidip gelme | Tüm ayarlar kalıcıdır. Yalnızca "Röle Zorlama" Otomatik'e döner. |
 
-**Buzzer** yalnızca gündüz saatlerinde öter (saatler HA'dan ayarlanır). "Buzzer Sustur" düğmesi hata sürerken susturur.
+**HA bildirimleri:** Hatalar Home Assistant'ta hem **kalıcı bildirim** (kenar çubuğundaki zil) hem de "Sorun" türünde sensör olarak görünür. Hata düzelince bildirim kendiliğinden kapanır.
 
-- Röle bağlantısı yok: 3 kısa bip
-- Sensör okunamıyor: 2 kısa bip
-- Yedek ağdayız (router yok): 1 kısa + 1 uzun bip
+| Sensör | Ne zaman "Açık" |
+|---|---|
+| Röle Bağlantı Hatası | Röleye 3 dk'dır ulaşılamıyor |
+| Sensör Hatası (SHT3x) | SHT3x, sensör zaman aşımı süresi (varsayılan 5 dk) boyunca okunamıyor |
+| Router Bağlantısı Yok (Yedek Ağ) | Anakart rölenin yedek ağında çalışıyor |
+
+- Bildirimlerin gelmesi için HA'da **Ayarlar → Cihazlar → ESPHome → cihaz → Yapılandır** altında **"Allow the device to perform Home Assistant actions"** seçeneği açık olmalıdır.
+- Router kesintisi sırasında HA'ya ulaşılamaz. Bu yüzden "router kesintisi yaşandı" bildirimi router geri geldikten sonra gelir.
+- Telefona bildirim göndermek için örnek otomasyon (varlık adlarını ve `notify` servisini kendi HA'na göre değiştir):
+
+```yaml
+automation:
+  - alias: Kombilink hata bildirimi
+    triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.kombilink_anakart_role_baglanti_hatasi
+          - binary_sensor.kombilink_anakart_sensor_hatasi_sht3x
+          - binary_sensor.kombilink_anakart_router_baglantisi_yok_yedek_ag
+        to: "on"
+    actions:
+      - action: notify.mobile_app_TELEFONUN_ADI
+        data:
+          title: "Kombilink"
+          message: "{{ trigger.to_state.name }}"
+```
 
 **Ekran (TM1637):** sıcaklık, nem, saat, röle durumu; autotune sürerken `Auto`, yedek sensör kullanılırken `Hoci`.
 
@@ -80,7 +119,7 @@ docs/images/               # README ekran görüntüleri
 - **Dış Sıcaklığı Takip Et** (anahtar), **Dış Sıcaklık Eşiği**, **Dış Sıcaklık Kilidi**
 - **PID Kp / Ki / Kd**, **PID Autotune Başlat / İptal**, **PID Autotune Çalışıyor**
 - **Sıcaklık Kalibrasyon Farkı** (varsayılan -2.6 °C)
-- Süre/eşik ayarları: döngü süresi, minimum çalışma süresi, sensör zaman aşımı, alt/üst oran eşiği, buzzer saatleri ve uyarı aralıkları, ekran parlaklığı
+- Süre/eşik ayarları: döngü süresi, minimum çalışma süresi, sensör zaman aşımı, alt/üst oran eşiği, ekran parlaklığı
 - Röle kartının yedek döngü süreleri (anakart röleye gönderir)
 - **Röle Yeniden Başlat**, **Restart Nodemcu**
 
@@ -114,7 +153,7 @@ Home Assistant'ta anakart cihazının kartları:
 - Yedek sensör ve dış sıcaklık HA'dan geldiği için HA gidince kullanılamaz.
 - Yedek döngü sıcaklığa bakmaz. Uzun kesintilerde evin aşırı ısınma/soğuma riskini göz önünde bulundur.
 - Router'sız yedek mod, anakartı rölenin ağına geçirir. Bu durumda HA'ya ulaşılamaz.
-- Saat HA'dan alınır. Anakart HA'sız yeniden başlarsa saat bilinmez ve buzzer sessiz kalır.
+- Saat HA'dan alınır. Anakart HA'sız yeniden başlarsa ekranda saat görünmez (ısıtmayı etkilemez).
 - Röle kartında kimlik doğrulama yoktur, aynı ağdaki herkes röleyi tetikleyebilir.
 - Kod cihazda uzun süre denenmeden gerçek bir kombiye bağlanmamalıdır. Önce yük olmadan test et.
 

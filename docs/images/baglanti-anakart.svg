@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 600" width="920" height="600" role="img" aria-label="Anakart bağlantı şeması">
+  <title>Anakart (NodeMCU) bağlantı şeması</title>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #1f2933; }
+    .ttl{ font-size: 20px; font-weight: 700; }
+    .h  { font-size: 16px; font-weight: 700; }
+    .p  { font-size: 13px; font-weight: 600; }
+    .w  { font-size: 12px; fill: #52606d; }
+    .n  { font-size: 12.5px; fill: #3e4c59; }
+  </style>
+
+  <rect width="920" height="600" fill="#ffffff"/>
+  <text x="20" y="32" class="ttl">Anakart bağlantıları (NodeMCU)</text>
+
+  <!-- NodeMCU -->
+  <rect x="30" y="60" width="230" height="440" rx="12" fill="#e6f6f1" stroke="#1b8a6b" stroke-width="2"/>
+  <text x="145" y="86" text-anchor="middle" class="h">NodeMCU (ESP8266)</text>
+  <text x="145" y="100" text-anchor="middle" class="w">D1=GPIO5 · D2=GPIO4 · D3=GPIO0</text>
+  <text x="145" y="113" text-anchor="middle" class="w">D5=GPIO14 · D6=GPIO12</text>
+
+  <!-- SHT3x grubu -->
+  <text x="246" y="124" text-anchor="end" class="p">3V3</text>
+  <text x="246" y="149" text-anchor="end" class="p">GND</text>
+  <text x="246" y="174" text-anchor="end" class="p">D1 · GPIO5</text>
+  <text x="246" y="199" text-anchor="end" class="p">D2 · GPIO4</text>
+  <!-- TM1637 grubu -->
+  <text x="246" y="264" text-anchor="end" class="p">3V3</text>
+  <text x="246" y="289" text-anchor="end" class="p">GND</text>
+  <text x="246" y="314" text-anchor="end" class="p">D5 · GPIO14</text>
+  <text x="246" y="339" text-anchor="end" class="p">D6 · GPIO12</text>
+  <!-- Buzzer grubu -->
+  <text x="246" y="434" text-anchor="end" class="p">D3 · GPIO0</text>
+  <text x="246" y="459" text-anchor="end" class="p">GND</text>
+
+  <!-- Kablolar: SHT3x -->
+  <g stroke-width="3" stroke-linecap="round">
+    <line x1="262" y1="120" x2="618" y2="120" stroke="#d62828"/>
+    <line x1="262" y1="145" x2="618" y2="145" stroke="#222222"/>
+    <line x1="262" y1="170" x2="618" y2="170" stroke="#e9a100"/>
+    <line x1="262" y1="195" x2="618" y2="195" stroke="#2b8a3e"/>
+    <!-- TM1637 -->
+    <line x1="262" y1="260" x2="618" y2="260" stroke="#d62828"/>
+    <line x1="262" y1="285" x2="618" y2="285" stroke="#222222"/>
+    <line x1="262" y1="310" x2="618" y2="310" stroke="#e9a100"/>
+    <line x1="262" y1="335" x2="618" y2="335" stroke="#2b8a3e"/>
+    <!-- Buzzer -->
+    <line x1="262" y1="430" x2="618" y2="430" stroke="#1c6dd0"/>
+    <line x1="262" y1="455" x2="618" y2="455" stroke="#222222"/>
+  </g>
+  <g fill="#1f2933">
+    <circle cx="261" cy="120" r="5"/><circle cx="261" cy="145" r="5"/><circle cx="261" cy="170" r="5"/><circle cx="261" cy="195" r="5"/>
+    <circle cx="261" cy="260" r="5"/><circle cx="261" cy="285" r="5"/><circle cx="261" cy="310" r="5"/><circle cx="261" cy="335" r="5"/>
+    <circle cx="261" cy="430" r="5"/><circle cx="261" cy="455" r="5"/>
+    <circle cx="620" cy="120" r="5"/><circle cx="620" cy="145" r="5"/><circle cx="620" cy="170" r="5"/><circle cx="620" cy="195" r="5"/>
+    <circle cx="620" cy="260" r="5"/><circle cx="620" cy="285" r="5"/><circle cx="620" cy="310" r="5"/><circle cx="620" cy="335" r="5"/>
+    <circle cx="620" cy="430" r="5"/><circle cx="620" cy="455" r="5"/>
+  </g>
+
+  <!-- Tel etiketleri -->
+  <text x="440" y="113" text-anchor="middle" class="w">3V3</text>
+  <text x="440" y="138" text-anchor="middle" class="w">GND</text>
+  <text x="440" y="163" text-anchor="middle" class="w">SCL</text>
+  <text x="440" y="188" text-anchor="middle" class="w">SDA</text>
+  <text x="440" y="253" text-anchor="middle" class="w">3V3</text>
+  <text x="440" y="278" text-anchor="middle" class="w">GND</text>
+  <text x="440" y="303" text-anchor="middle" class="w">CLK</text>
+  <text x="440" y="328" text-anchor="middle" class="w">DIO</text>
+  <text x="440" y="423" text-anchor="middle" class="w">sinyal (sürücü girişi)</text>
+  <text x="440" y="448" text-anchor="middle" class="w">GND</text>
+
+  <!-- SHT3x modülü -->
+  <rect x="620" y="70" width="280" height="138" rx="10" fill="#f5f7fa" stroke="#52606d" stroke-width="2"/>
+  <text x="760" y="92" text-anchor="middle" class="h">SHT3x (SHT31)</text>
+  <text x="760" y="108" text-anchor="middle" class="w">sıcaklık + nem · I²C adresi 0x44</text>
+  <text x="636" y="125" class="p">VCC</text>
+  <text x="636" y="150" class="p">GND</text>
+  <text x="636" y="175" class="p">SCL</text>
+  <text x="636" y="200" class="p">SDA</text>
+
+  <!-- TM1637 modülü -->
+  <rect x="620" y="215" width="280" height="150" rx="10" fill="#f5f7fa" stroke="#52606d" stroke-width="2"/>
+  <text x="760" y="237" text-anchor="middle" class="h">TM1637 ekran (4 hane)</text>
+  <text x="760" y="253" text-anchor="middle" class="w">7 parçalı gösterge modülü</text>
+  <text x="636" y="265" class="p">VCC</text>
+  <text x="636" y="290" class="p">GND</text>
+  <text x="636" y="315" class="p">CLK</text>
+  <text x="636" y="340" class="p">DIO</text>
+
+  <!-- Buzzer -->
+  <rect x="620" y="375" width="280" height="105" rx="10" fill="#f5f7fa" stroke="#52606d" stroke-width="2"/>
+  <text x="760" y="397" text-anchor="middle" class="h">Buzzer</text>
+  <text x="760" y="413" text-anchor="middle" class="w">sürücü devresiyle (kendi devrene göre)</text>
+  <text x="636" y="435" class="p">sinyal</text>
+  <text x="636" y="460" class="p">GND</text>
+
+  <!-- Notlar -->
+  <text x="30" y="530" class="n">• Güç: NodeMCU'da birden fazla 3V3 ve GND ucu vardır. Şemada her modül kendi çiftiyle çizildi, breadboard rayı da kullanılabilir.</text>
+  <text x="30" y="550" class="n">• TM1637 modülünün besleme gerilimi modele göre değişebilir (3,3 V ya da 5 V), kendi modülünün etiketine bak.</text>
+  <text x="30" y="570" class="n">• GPIO0 (D3) açılışta HIGH olmalıdır (boot pini). Buzzer'ı doğrudan GPIO0'a bağlama, bir transistör/sürücü kullan.</text>
+  <text x="30" y="590" class="n">• Pin numaraları yapılandırma dosyasındadır (kombilink-anakart.yaml). Kendi kartında kabloları ona göre doğrula.</text>
+</svg>

@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 530" width="1040" height="530" role="img" aria-label="Kombilink blok şeması">
+  <title>Kombilink blok şeması</title>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #1f2933; }
+    .h  { font-size: 17px; font-weight: 700; }
+    .b  { font-size: 14px; font-weight: 600; }
+    .s  { font-size: 12.5px; fill: #52606d; }
+    .xs { font-size: 11.5px; fill: #52606d; }
+    .ttl{ font-size: 20px; font-weight: 700; }
+  </style>
+  <defs>
+    <marker id="ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3e4c59"/>
+    </marker>
+    <marker id="okd" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c76a12"/>
+    </marker>
+  </defs>
+
+  <rect width="1040" height="530" fill="#ffffff"/>
+  <text x="20" y="32" class="ttl">Kombilink: blok şeması</text>
+
+  <!-- Home Assistant -->
+  <rect x="20" y="80" width="260" height="192" rx="12" fill="#e8f1fb" stroke="#2f6fb5" stroke-width="2"/>
+  <text x="150" y="108" text-anchor="middle" class="h">Home Assistant</text>
+  <text x="36" y="138" class="s">• Termostat: hedef sıcaklık, mod</text>
+  <text x="36" y="160" class="s">• PID, süre ve eşik ayarları</text>
+  <text x="36" y="182" class="s">• Röle Zorlama, Autotune</text>
+  <text x="36" y="204" class="s">• sensor.gemliktemp (dış sıcaklık)</text>
+  <text x="36" y="226" class="s">• sensor.ortalama_sicaklik (yedek)</text>
+  <text x="36" y="248" class="s">• Hata bildirimleri (kalıcı bildirim)</text>
+
+  <!-- HA <-> Anakart -->
+  <line x1="282" y1="190" x2="358" y2="190" stroke="#3e4c59" stroke-width="2.5" marker-start="url(#ok)" marker-end="url(#ok)"/>
+  <text x="320" y="172" text-anchor="middle" class="xs">ESPHome</text>
+  <text x="320" y="184" text-anchor="middle" class="xs" dy="-0">API</text>
+  <text x="320" y="214" text-anchor="middle" class="xs">Wi-Fi</text>
+
+  <!-- Anakart -->
+  <rect x="360" y="60" width="330" height="360" rx="12" fill="#e6f6f1" stroke="#1b8a6b" stroke-width="2"/>
+  <text x="525" y="88" text-anchor="middle" class="h">Anakart · NodeMCU (ESP8266)</text>
+
+  <rect x="380" y="104" width="290" height="52" rx="8" fill="#ffffff" stroke="#1b8a6b"/>
+  <text x="525" y="126" text-anchor="middle" class="b">SHT3x sıcaklık + nem</text>
+  <text x="525" y="145" text-anchor="middle" class="s">I²C: SDA GPIO4, SCL GPIO5</text>
+  <line x1="525" y1="156" x2="525" y2="176" stroke="#3e4c59" stroke-width="2" marker-end="url(#ok)"/>
+
+  <rect x="380" y="178" width="290" height="112" rx="8" fill="#ffffff" stroke="#1b8a6b" stroke-width="2"/>
+  <text x="525" y="201" text-anchor="middle" class="b">PID termostat + güvenlik mantığı</text>
+  <text x="525" y="222" text-anchor="middle" class="s">zaman oranlı röle kontrolü, autotune</text>
+  <text x="525" y="241" text-anchor="middle" class="s">yedek sensör, dış sıcaklık kilidi</text>
+  <text x="525" y="260" text-anchor="middle" class="s">minimum çalışma süresi, zorlama</text>
+  <text x="525" y="279" text-anchor="middle" class="s">tüm ayarlar kalıcı</text>
+
+  <rect x="380" y="304" width="290" height="48" rx="8" fill="#ffffff" stroke="#1b8a6b"/>
+  <text x="525" y="325" text-anchor="middle" class="b">TM1637 ekran</text>
+  <text x="525" y="342" text-anchor="middle" class="s">CLK GPIO14, DIO GPIO12</text>
+
+  <rect x="380" y="364" width="290" height="46" rx="8" fill="#ffffff" stroke="#1b8a6b"/>
+  <text x="525" y="384" text-anchor="middle" class="b">Buzzer</text>
+  <text x="525" y="401" text-anchor="middle" class="s">GPIO0, isteğe bağlı (HA'dan açılır)</text>
+
+  <!-- Anakart -> Röle -->
+  <line x1="692" y1="234" x2="778" y2="234" stroke="#3e4c59" stroke-width="2.5" marker-start="url(#ok)" marker-end="url(#ok)"/>
+  <text x="735" y="214" text-anchor="middle" class="xs">HTTP</text>
+  <text x="735" y="226" text-anchor="middle" class="xs">(REST)</text>
+  <text x="735" y="254" text-anchor="middle" class="xs">komut</text>
+  <text x="735" y="266" text-anchor="middle" class="xs">durum</text>
+
+  <!-- yedek ağ (kesikli) -->
+  <line x1="692" y1="338" x2="778" y2="338" stroke="#c76a12" stroke-width="2" stroke-dasharray="6 4" marker-start="url(#okd)" marker-end="url(#okd)"/>
+  <text x="735" y="320" text-anchor="middle" class="xs" style="fill:#c76a12">yedek ağ</text>
+  <text x="735" y="356" text-anchor="middle" class="xs" style="fill:#c76a12">kombilink-</text>
+  <text x="735" y="368" text-anchor="middle" class="xs" style="fill:#c76a12">role</text>
+
+  <!-- Röle kartı -->
+  <rect x="780" y="130" width="240" height="250" rx="12" fill="#fdf0e3" stroke="#c76a12" stroke-width="2"/>
+  <text x="900" y="158" text-anchor="middle" class="h">Röle kartı · ESP-01</text>
+
+  <rect x="796" y="174" width="208" height="48" rx="8" fill="#ffffff" stroke="#c76a12"/>
+  <text x="900" y="195" text-anchor="middle" class="b">Web sunucusu (REST)</text>
+  <text x="900" y="212" text-anchor="middle" class="s">HA'ya bağlı değil</text>
+
+  <rect x="796" y="234" width="208" height="76" rx="8" fill="#ffffff" stroke="#c76a12" stroke-width="2"/>
+  <text x="900" y="256" text-anchor="middle" class="b">Watchdog + yedek döngü</text>
+  <text x="900" y="276" text-anchor="middle" class="s">3 dk haber yoksa kendi başına:</text>
+  <text x="900" y="294" text-anchor="middle" class="s">15 dk kapalı / 15 dk açık</text>
+
+  <rect x="796" y="322" width="208" height="46" rx="8" fill="#ffffff" stroke="#c76a12"/>
+  <text x="900" y="343" text-anchor="middle" class="b">Röle</text>
+  <text x="900" y="360" text-anchor="middle" class="s">GPIO0 (ters mantık)</text>
+
+  <!-- Röle -> Kombi -->
+  <line x1="900" y1="382" x2="900" y2="432" stroke="#3e4c59" stroke-width="2.5" marker-end="url(#ok)"/>
+  <text x="912" y="412" class="xs">kontak (COM–NO)</text>
+
+  <rect x="780" y="434" width="240" height="72" rx="12" fill="#eef0f3" stroke="#66707a" stroke-width="2"/>
+  <text x="900" y="462" text-anchor="middle" class="h">Kombi</text>
+  <text x="900" y="484" text-anchor="middle" class="s">oda termostatı girişi (kuru kontak)</text>
+
+  <!-- Alt notlar -->
+  <rect x="20" y="290" width="320" height="130" rx="12" fill="#fff8f0" stroke="#c76a12" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="36" y="316" class="b" style="fill:#c76a12">Router yoksa (yedek mod)</text>
+  <text x="36" y="340" class="s">Röle kartı kendi Wi-Fi ağını açar,</text>
+  <text x="36" y="358" class="s">anakart ona bağlanır. HA'ya ulaşılamaz</text>
+  <text x="36" y="376" class="s">ama kontrol sürer. Router gelince</text>
+  <text x="36" y="394" class="s">anakart eski ağına döner.</text>
+
+  <text x="20" y="460" class="s">Normalde tüm bağlantılar yerel Wi-Fi (router) üzerindendir, internet gerekmez.</text>
+  <text x="20" y="480" class="s">Termostat kararı anakartta verilir. HA yalnızca ayar yapmak ve izlemek içindir.</text>
+  <text x="20" y="500" class="s">Anakartla röle arasında 3 dk haber kesilirse röle kendi yedek döngüsüne girer.</text>
+</svg>
