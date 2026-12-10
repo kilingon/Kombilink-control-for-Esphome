@@ -351,13 +351,15 @@ climate:
     id: termostat
     name: "Termostat"
     sensor: etkin_sicaklik
-    default_target_temperature: 21 °C
-    min_heat_temperature: 5
-    max_heat_temperature: 30
+    min_idle_time: 0s
+    min_heating_run_time: 0s
+    min_heating_off_time: 0s
+    preset:
+      - name: "Konfor"
+        default_target_temperature_low: 21 °C
     heat_deadband: 0.3      # yalnızca climate kartının durumu için; asıl eşik alt_fark/ust_fark'dan
     heat_overrun: 0.0
     # heat/idle action'ları boş — röleyi climate değil role_uygula yönetir.
-    # (idle_action thermostat climate'da zorunludur.)
     heat_action:
       - lambda: ""
     idle_action:
