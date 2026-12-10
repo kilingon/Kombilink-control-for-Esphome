@@ -81,7 +81,7 @@ Alt Fark ve Üst Fark HA'dan ayarlanır (varsayılan 0.5 °C / 0.3 °C). Hedef s
 |---|---|
 | Anakartla röle arasında 3 dk haber yok | Röle kendi yedek döngüsüne girer (varsayılan 15 dk kapalı / 15 dk açık). Anakart gelince döngü durur. |
 | Router yok | Röle kendi ağını (`kombilink-role`) açar, anakart ona geçer ve kontrol sürer. |
-| SHT3x okunamıyor (5 dk) | PID yedek sensörü kullanır (`sensor.ortalama_sicaklik`). Yedek de yoksa röle yedek döngüye geçer. |
+| SHT3x okunamıyor (5 dk) | Yedek sensör kullanılır (`sensor.ortalama_sicaklik`). Yedek de yoksa röle yedek döngüye geçer. |
 | Röle yeni açıldı | En az **Minimum Çalışma Süresi** (varsayılan 5 dk) kadar çalışır, sık aç-kapa yapmaz. Zorla Kapalı, termostatı kapatma ve sensör kaybı bunu atlar. |
 | Dış sıcaklık eşiğin üstünde | Sistem kapalı bekler (`sensor.gemliktemp`, HA bağlı değilse uygulanmaz). |
 | Elektrik gidip gelme | Tüm ayarlar kalıcıdır. Yalnızca "Röle Zorlama" Otomatik'e döner. |
