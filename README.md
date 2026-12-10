@@ -1,12 +1,12 @@
 # Kombilink: ESPHome ile internetsiz çalışabilen kombi termostatı
 
 İki ESP kartından oluşan, **Home Assistant ve internet olmadan da çalışmaya devam eden** bir kombi termostatı.
-Termostat mantığı (PID) HA'da değil, anakartın kendi içinde çalışır. HA yalnızca ayar yapmak ve izlemek için kullanılır.
+Termostat mantığı (ON/OFF bang-bang) HA'da değil, anakartın kendi içinde çalışır. HA yalnızca ayar yapmak ve izlemek için kullanılır.
 
 ```
  Home Assistant ──(API)──▶  ANAKART (NodeMCU / ESP8266)            RÖLE KARTI (ESP-01 / ESP8266)
                             SHT3x sıcaklık+nem, TM1637 ekran,  ──▶  GPIO0 → röle → kombi
-                            buzzer, PID termostat      HTTP (REST)  HA'ya bağlı değil
+                            buzzer, ON/OFF termostat    HTTP (REST)  HA'ya bağlı değil
                                      │                              Anakarttan haber gelmezse
                                      └─ yedek: röle kartının AP'sine bağlanır   kendi yedek döngüsüne girer
 ```
@@ -49,7 +49,7 @@ Smart Thermostat gibi HA tabanlı çözümlerde HA veya internet gidince kontrol
 
 ```
 esphome/
-  kombilink-anakart.yaml     # NodeMCU: sensör, PID, ekran, buzzer, tüm HA varlıkları
+  kombilink-anakart.yaml     # NodeMCU: sensör, ON/OFF termostat, ekran, buzzer, tüm HA varlıkları
   kombilink-relay.yaml       # ESP-01: röle + güvenlik/yedek mantığı
   secrets.yaml.example       # secrets.yaml için şablon
 docs/images/               # README ekran görüntüleri ve şemalar (SVG)
@@ -67,7 +67,13 @@ docs/images/               # README ekran görüntüleri ve şemalar (SVG)
 
 ## Nasıl çalışır?
 
-**Termostat:** `pid` climate bileşeni 0-1 arası bir görev oranı üretir. Anakart bunu bir döngüde (varsayılan 15 dk) röleyi açıp kapatarak uygular (zaman oranlı kontrol). Hedef sıcaklık adımı 0.1 °C'dir. Kp/Ki/Kd HA'dan ayarlanır ve **autotune** ile otomatik bulunur, sonuç kalıcı kaydedilir.
+**Termostat:** `thermostat` climate bileşeni HA'dan hedef sıcaklığı ve modu (Isıt/Kapalı) alır. Asıl kontrol anakarttaki `role_uygula` script'inde **ON/OFF (bang-bang)** olarak yapılır:
+
+- Sıcaklık **hedef − Alt Fark**'a düşerse röle açılır.
+- Sıcaklık **hedef + Üst Fark**'a çıkarsa röle kapanır.
+- İkisi arasındaki aralıkta röle mevcut durumunu korur (histerezis).
+
+Alt Fark ve Üst Fark HA'dan ayarlanır (varsayılan 0.5 °C / 0.3 °C). Hedef sıcaklık adımı 0.1 °C'dir. Climate kartının kendi `heat_action`/`idle_action`'ı boştur; röleyi climate değil, `role_uygula` yönetir.
 
 **Güvenlik katmanları**
 
@@ -76,7 +82,7 @@ docs/images/               # README ekran görüntüleri ve şemalar (SVG)
 | Anakartla röle arasında 3 dk haber yok | Röle kendi yedek döngüsüne girer (varsayılan 15 dk kapalı / 15 dk açık). Anakart gelince döngü durur. |
 | Router yok | Röle kendi ağını (`kombilink-role`) açar, anakart ona geçer ve kontrol sürer. |
 | SHT3x okunamıyor (5 dk) | PID yedek sensörü kullanır (`sensor.ortalama_sicaklik`). Yedek de yoksa röle yedek döngüye geçer. |
-| Röle yeni açıldı | En az **Minimum Çalışma Süresi** (varsayılan 5 dk) kadar çalışır, sık aç-kapa yapmaz. Zorla Kapalı, termostatı kapatma, sensör kaybı ve autotune bunu atlar. |
+| Röle yeni açıldı | En az **Minimum Çalışma Süresi** (varsayılan 5 dk) kadar çalışır, sık aç-kapa yapmaz. Zorla Kapalı, termostatı kapatma ve sensör kaybı bunu atlar. |
 | Dış sıcaklık eşiğin üstünde | Sistem kapalı bekler (`sensor.gemliktemp`, HA bağlı değilse uygulanmaz). |
 | Elektrik gidip gelme | Tüm ayarlar kalıcıdır. Yalnızca "Röle Zorlama" Otomatik'e döner. |
 
@@ -88,7 +94,6 @@ docs/images/               # README ekran görüntüleri ve şemalar (SVG)
 | Sensör Hatası (SHT3x) | SHT3x, sensör zaman aşımı süresi (varsayılan 5 dk) boyunca okunamıyor |
 | Router Bağlantısı Yok (Yedek Ağ) | Anakart rölenin yedek ağında çalışıyor |
 
-- **Autotune** başlayınca ve bitince de bildirim gelir. Bitişte bulunan yeni Kp/Ki/Kd değerleri bildirimde yazar. Autotune'u iptal edersen (anakart yeniden başlar) bitiş bildirimi gelmez.
 - Bildirimlerin gelmesi için HA'da **Ayarlar → Cihazlar → ESPHome → cihaz → Yapılandır** altında **"Allow the device to perform Home Assistant actions"** seçeneği açık olmalıdır.
 - Router kesintisi sırasında HA'ya ulaşılamaz. Bu yüzden "router kesintisi yaşandı" bildirimi router geri geldikten sonra gelir.
 - Telefona bildirim göndermek için örnek otomasyon (varlık adlarını ve `notify` servisini kendi HA'na göre değiştir):
@@ -110,7 +115,7 @@ automation:
           message: "{{ trigger.to_state.name }}"
 ```
 
-**Ekran (TM1637):** sıcaklık, nem, saat, röle durumu; autotune sürerken `Auto`, yedek sensör kullanılırken `Hoci`.
+**Ekran (TM1637):** sıcaklık, nem, saat, röle durumu; yedek sensör kullanılırken `Hoci`.
 
 ## HA'da görünenler (anakart)
 
@@ -118,9 +123,9 @@ automation:
 - **Röle Durumu**, **Röle Bağlantısı**, **Etkin Sıcaklık**, **Temperature**, **Humidity**
 - **Röle Zorlama:** Otomatik / Zorla Açık / Zorla Kapalı (2 saat sonra Otomatik'e döner)
 - **Dış Sıcaklığı Takip Et** (anahtar), **Dış Sıcaklık Eşiği**, **Dış Sıcaklık Kilidi**
-- **PID Kp / Ki / Kd**, **PID Autotune Başlat / İptal**, **PID Autotune Çalışıyor**
+- **Alt Fark**, **Üst Fark** (bang-bang histerezis eşikleri)
 - **Sıcaklık Kalibrasyon Farkı** (varsayılan -2.6 °C)
-- Süre/eşik ayarları: döngü süresi, minimum çalışma süresi, sensör zaman aşımı, alt/üst oran eşiği, ekran parlaklığı
+- Süre/eşik ayarları: minimum çalışma süresi, sensör zaman aşımı, dış sıcaklık histerezis, ekran parlaklığı
 - Röle kartının yedek döngü süreleri (anakart röleye gönderir)
 - **Röle Yeniden Başlat**, **Restart Nodemcu**
 
@@ -135,9 +140,9 @@ Home Assistant'ta anakart cihazının kartları:
     <th>Yapılandırma</th>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/images/kontroller.png" alt="Kontroller kartı: Buzzer Sustur, Dış Sıcaklığı Takip Et, Dış Sıcaklık Eşiği, Röle Zorlama, Termostat"></td>
-    <td valign="top"><img src="docs/images/sensorler.png" alt="Sensörler kartı: Dış Sıcaklık Kilidi, Etkin Sıcaklık, PID Çıkış, Röle Bağlantısı ve Röle Durumu"></td>
-    <td valign="top"><img src="docs/images/yapilandirma.png" alt="Yapılandırma kartı: PID, süre, eşik, buzzer ve röle ayarları"></td>
+    <td valign="top"><img src="docs/images/kontroller.png" alt="Kontroller kartı: Dış Sıcaklığı Takip Et, Dış Sıcaklık Eşiği, Röle Zorlama, Termostat"></td>
+    <td valign="top"><img src="docs/images/sensorler.png" alt="Sensörler kartı: Dış Sıcaklık Kilidi, Etkin Sıcaklık, Röle Bağlantısı ve Röle Durumu"></td>
+    <td valign="top"><img src="docs/images/yapilandirma.png" alt="Yapılandırma kartı: alt/üst fark, süre, eşik ve röle ayarları"></td>
   </tr>
 </table>
 
