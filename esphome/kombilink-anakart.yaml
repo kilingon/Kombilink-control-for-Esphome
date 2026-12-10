@@ -356,6 +356,12 @@ climate:
     max_heat_temperature: 30
     heat_deadband: 0.3      # yalnızca climate kartının durumu için; asıl eşik alt_fark/ust_fark'dan
     heat_overrun: 0.0
+    # heat/idle action'ları boş — röleyi climate değil role_uygula yönetir.
+    # (idle_action thermostat climate'da zorunludur.)
+    heat_action:
+      - lambda: ""
+    idle_action:
+      - lambda: ""
     visual:
       min_temperature: 5
       max_temperature: 30
