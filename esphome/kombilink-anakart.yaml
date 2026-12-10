@@ -85,6 +85,7 @@ json:
 http_request:
   timeout: 3s
   verify_ssl: false   # ESP8266'da zorunlu; sadece düz http kullanıyoruz
+  useragent: "kombilink-anakart"
 
 # Röle adresi bağlı olunan ağa göre seçilir
 script:
@@ -341,6 +342,38 @@ sensor:
     entity_id: sensor.gemliktemp
     internal: true
 
+  # ---- Röle kartı diagnostics (anakart röleden REST ile çeker, HA'ya açar) ----
+  # Röle HA'ya bağlı değildir; bu sensörler sayesinde HA rölenin durumunu görür.
+  - platform: template
+    id: role_uptime
+    name: "Röle Uptime"
+    icon: "mdi:timer-outline"
+    unit_of_measurement: "dk"
+    accuracy_decimals: 1
+    update_interval: 60s
+    lambda: 'return id(role_uptime_raw);'
+
+  - platform: template
+    id: role_wifi_db
+    name: "Röle WiFi Signal dB"
+    unit_of_measurement: "dBm"
+    device_class: signal_strength
+    entity_category: "diagnostic"
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: 'return id(role_wifi_db_raw);'
+
+  - platform: template
+    id: role_wifi_yuzde
+    name: "Röle WiFi Signal Percent"
+    unit_of_measurement: "%"
+    entity_category: "diagnostic"
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: |-
+      float v = id(role_wifi_yuzde_raw);
+      return (isnan(v)) ? NAN : min(max(v, 0.0f), 100.0f);
+
 # ---------------- ON/OFF TERMOSTAT ----------------
 # Thermostat climate HA'dan hedef sıcaklık ve mod (Isıt/Kapalı) ayarlamak için.
 # Asıl kontrol role_uygula script'inde bang-bang olarak yapılır; climate'ın
@@ -442,7 +475,7 @@ interval:
       - lambda: |-
           if (id(ssid_ts).state == "kombilink-role") id(router_kesinti) = true;
 
-  # Rölenin durumunu oku
+  # Rölenin durumunu oku (aynı döngüde bağlantı sensörünü de günceller)
   - interval: 30s
     startup_delay: 15s
     then:
@@ -461,6 +494,97 @@ interval:
                   });
           on_error:
             - lambda: 'id(role_baglanti).publish_state(false);'
+
+  # ---- Röle diagnostics REST ile çekilir (uptime, WiFi dB, WiFi %, IP, SSID) ----
+  # Röle HA'ya bağlı olmadığı için bu değerler anakart üzerinden HA'ya açılır.
+  # Bağlantı yoksa (yedek döngü sürüyor olabilir) değerler NAN/bos kalır.
+  - interval: 60s
+    startup_delay: 20s
+    then:
+      - http_request.get:
+          url: !lambda |-
+            return (id(ssid_ts).state == "kombilink-role") ? "http://192.168.4.1/sensor/Uptime" : "http://192.168.2.19/sensor/Uptime";
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  json::parse_json(body, [](JsonObject root) -> bool {
+                    float v = strtof(root["value"] | "", nullptr);
+                    id(role_uptime_raw) = v;
+                    return true;
+                  });
+          on_error:
+            - lambda: 'id(role_uptime_raw) = NAN;'
+
+  - interval: 60s
+    startup_delay: 22s
+    then:
+      - http_request.get:
+          url: !lambda |-
+            return (id(ssid_ts).state == "kombilink-role") ? "http://192.168.4.1/sensor/wifi_signal_db" : "http://192.168.2.19/sensor/wifi_signal_db";
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  json::parse_json(body, [](JsonObject root) -> bool {
+                    float v = strtof(root["value"] | "", nullptr);
+                    id(role_wifi_db_raw) = v;
+                    return true;
+                  });
+          on_error:
+            - lambda: 'id(role_wifi_db_raw) = NAN;'
+
+  - interval: 60s
+    startup_delay: 24s
+    then:
+      - http_request.get:
+          url: !lambda |-
+            return (id(ssid_ts).state == "kombilink-role") ? "http://192.168.4.1/sensor/wifi_signal_percent" : "http://192.168.2.19/sensor/wifi_signal_percent";
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  json::parse_json(body, [](JsonObject root) -> bool {
+                    float v = strtof(root["value"] | "", nullptr);
+                    id(role_wifi_yuzde_raw) = v;
+                    return true;
+                  });
+          on_error:
+            - lambda: 'id(role_wifi_yuzde_raw) = NAN;'
+
+  - interval: 60s
+    startup_delay: 26s
+    then:
+      - http_request.get:
+          url: !lambda |-
+            return (id(ssid_ts).state == "kombilink-role") ? "http://192.168.4.1/text_sensor/ip_adresi" : "http://192.168.2.19/text_sensor/ip_adresi";
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  json::parse_json(body, [](JsonObject root) -> bool {
+                    id(role_ip_ts).publish_state(root["value"] | "");
+                    return true;
+                  });
+          on_error:
+            - lambda: 'id(role_ip_ts).publish_state("");'
+
+  - interval: 60s
+    startup_delay: 28s
+    then:
+      - http_request.get:
+          url: !lambda |-
+            return (id(ssid_ts).state == "kombilink-role") ? "http://192.168.4.1/text_sensor/ssid" : "http://192.168.2.19/text_sensor/ssid";
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  json::parse_json(body, [](JsonObject root) -> bool {
+                    id(role_ssid_ts).publish_state(root["value"] | "");
+                    return true;
+                  });
+          on_error:
+            - lambda: 'id(role_ssid_ts).publish_state("");'
 
 globals:
   - id: router_kesinti
@@ -491,6 +615,19 @@ globals:
     type: int
     restore_value: no
     initial_value: '0'
+  # ---- Röle diagnostics için raw değerler (REST'ten doldurulur) ----
+  - id: role_uptime_raw
+    type: float
+    restore_value: no
+    initial_value: 'NAN'
+  - id: role_wifi_db_raw
+    type: float
+    restore_value: no
+    initial_value: 'NAN'
+  - id: role_wifi_yuzde_raw
+    type: float
+    restore_value: no
+    initial_value: 'NAN'
 
 display:
   - platform: tm1637
@@ -755,6 +892,18 @@ text_sensor:
     ssid:
       id: ssid_ts
       name: "SSID"
+
+  # ---- Röle text_sensor'leri (anakart REST ile doldurur) ----
+  - platform: template
+    id: role_ip_ts
+    name: "Röle IP Adresi"
+    icon: "mdi:ip"
+    entity_category: "diagnostic"
+  - platform: template
+    id: role_ssid_ts
+    name: "Röle SSID"
+    icon: "mdi:wifi"
+    entity_category: "diagnostic"
 
 switch:
   # Dış sıcaklık takibini açıp kapatır; elektrik gidip gelince son durumunu hatırlar
