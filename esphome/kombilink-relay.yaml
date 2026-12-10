@@ -14,7 +14,9 @@ esp8266:
 preferences:
   flash_write_interval: 5s
 
-# api: kaldırıldı. Röle HA'ya bağlanmaz, sadece anakarttan komut alır.
+# api: YOK. Röle HA'ya bağlanmaz, sadece anakarttan komut alır.
+# Diagnostics (uptime, WiFi, IP, SSID) anakart tarafından REST ile okunur.
+logger:
 
 ota:
   - platform: esphome
@@ -35,7 +37,7 @@ wifi:
 
 web_server:
   port: 80
-  version: 2     # anakart sadece REST adreslerini kullanır; arayüz sayfası şart değil
+  version: 2     # anakart REST ile röle durumunu ve diagnostics okur
 
 switch:
   - platform: gpio
@@ -113,8 +115,32 @@ button:
     entity_category: config
     icon: "mdi:restart"
 
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: "IP Adresi"
+    ssid:
+      name: "SSID"
+
 sensor:
+  - platform: uptime
+    name: "Uptime"
+    update_interval: 60s
+    unit_of_measurement: "dk"
+    filters:
+      - lambda: return x / 60.0;
+
   - platform: wifi_signal
     name: "WiFi Signal dB"
+    id: wifi_signal_db
     update_interval: 300s
     entity_category: "diagnostic"
+
+  - platform: copy
+    source_id: wifi_signal_db
+    name: "WiFi Signal Percent"
+    filters:
+      - lambda: return min(max(2 * (x + 100.0), 0.0), 100.0);
+    unit_of_measurement: "%"
+    entity_category: "diagnostic"
+    device_class: signal_strength
