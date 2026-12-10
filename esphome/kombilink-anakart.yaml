@@ -100,6 +100,63 @@ script:
             std::string ip = (id(ssid_ts).state == "kombilink-role") ? "192.168.4.1" : "192.168.2.19";
             return "http://" + ip + yol;
 
+  # Röle tanılama değerlerini sırayla okur (aynı anda tek istek, ESP8266 belleği için)
+  - id: role_tani_oku
+    mode: single
+    then:
+      - http_request.get:
+          url: !lambda |-
+            return std::string("http://") + (id(ssid_ts).state == "kombilink-role" ? "192.168.4.1" : "192.168.2.19") + "/sensor/Uptime";
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  json::parse_json(body, [](JsonObject root) -> bool {
+                    id(role_uptime_raw) = root["value"] | NAN;
+                    return true;
+                  });
+          on_error:
+            - lambda: 'id(role_uptime_raw) = NAN;'
+      - http_request.get:
+          url: !lambda |-
+            return std::string("http://") + (id(ssid_ts).state == "kombilink-role" ? "192.168.4.1" : "192.168.2.19") + "/sensor/WiFi%20Signal%20dB";
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  json::parse_json(body, [](JsonObject root) -> bool {
+                    id(role_wifi_db_raw) = root["value"] | NAN;
+                    return true;
+                  });
+          on_error:
+            - lambda: 'id(role_wifi_db_raw) = NAN;'
+      - http_request.get:
+          url: !lambda |-
+            return std::string("http://") + (id(ssid_ts).state == "kombilink-role" ? "192.168.4.1" : "192.168.2.19") + "/text_sensor/IP%20Adresi";
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  json::parse_json(body, [](JsonObject root) -> bool {
+                    id(role_ip_ts).publish_state(root["value"] | "");
+                    return true;
+                  });
+          on_error:
+            - lambda: 'id(role_ip_ts).publish_state("");'
+      - http_request.get:
+          url: !lambda |-
+            return std::string("http://") + (id(ssid_ts).state == "kombilink-role" ? "192.168.4.1" : "192.168.2.19") + "/text_sensor/SSID";
+          capture_response: true
+          on_response:
+            then:
+              - lambda: |-
+                  json::parse_json(body, [](JsonObject root) -> bool {
+                    id(role_ssid_ts).publish_state(root["value"] | "");
+                    return true;
+                  });
+          on_error:
+            - lambda: 'id(role_ssid_ts).publish_state("");'
+
   # Röle ayarlarını (yedek döngü süreleri) röleye gönderir
   - id: role_ayar_gonder
     mode: single
@@ -153,6 +210,7 @@ script:
                 else if (d < e - id(dis_histerezis).state) id(dis_kilit) = false;
               }
               if (id(dis_kilit)) return false;
+              if (id(termostat).mode != CLIMATE_MODE_HEAT) return false;   // Kapalı mod: röle kapalı
               if (isnan(id(etkin_sicaklik).state)) return false;
               // Bang-bang kontrol
               float hedef = id(termostat).target_temperature;
@@ -371,8 +429,8 @@ sensor:
     accuracy_decimals: 0
     update_interval: 60s
     lambda: |-
-      float v = id(role_wifi_yuzde_raw);
-      return (isnan(v)) ? NAN : min(max(v, 0.0f), 100.0f);
+      float v = id(role_wifi_db_raw);
+      return isnan(v) ? NAN : std::min(std::max(2.0f * (v + 100.0f), 0.0f), 100.0f);
 
 # ---------------- ON/OFF TERMOSTAT ----------------
 # Thermostat climate HA'dan hedef sıcaklık ve mod (Isıt/Kapalı) ayarlamak için.
@@ -387,6 +445,7 @@ climate:
     min_idle_time: 0s
     min_heating_run_time: 0s
     min_heating_off_time: 0s
+    default_preset: Konfor   # ilk açılışta (kayıtlı hedef yokken) 21 °C ile başla
     preset:
       - name: "Konfor"
         default_target_temperature_low: 21 °C
@@ -495,96 +554,13 @@ interval:
           on_error:
             - lambda: 'id(role_baglanti).publish_state(false);'
 
-  # ---- Röle diagnostics REST ile çekilir (uptime, WiFi dB, WiFi %, IP, SSID) ----
-  # Röle HA'ya bağlı olmadığı için bu değerler anakart üzerinden HA'ya açılır.
-  # Bağlantı yoksa (yedek döngü sürüyor olabilir) değerler NAN/bos kalır.
+  # ---- Röle tanılama: uptime, Wi-Fi sinyali, IP, SSID (60 sn'de bir) ----
+  # Röle HA'ya bağlı değildir; bu değerler anakart üzerinden HA'ya açılır.
+  # Röle web sunucusu adresi KÜÇÜK/BÜYÜK harfe duyarlı varlık ADIYLA eşler (boşluk = %20).
   - interval: 60s
     startup_delay: 20s
     then:
-      - http_request.get:
-          url: !lambda |-
-            return (id(ssid_ts).state == "kombilink-role") ? "http://192.168.4.1/sensor/Uptime" : "http://192.168.2.19/sensor/Uptime";
-          capture_response: true
-          on_response:
-            then:
-              - lambda: |-
-                  json::parse_json(body, [](JsonObject root) -> bool {
-                    float v = strtof(root["value"] | "", nullptr);
-                    id(role_uptime_raw) = v;
-                    return true;
-                  });
-          on_error:
-            - lambda: 'id(role_uptime_raw) = NAN;'
-
-  - interval: 60s
-    startup_delay: 22s
-    then:
-      - http_request.get:
-          url: !lambda |-
-            return (id(ssid_ts).state == "kombilink-role") ? "http://192.168.4.1/sensor/wifi_signal_db" : "http://192.168.2.19/sensor/wifi_signal_db";
-          capture_response: true
-          on_response:
-            then:
-              - lambda: |-
-                  json::parse_json(body, [](JsonObject root) -> bool {
-                    float v = strtof(root["value"] | "", nullptr);
-                    id(role_wifi_db_raw) = v;
-                    return true;
-                  });
-          on_error:
-            - lambda: 'id(role_wifi_db_raw) = NAN;'
-
-  - interval: 60s
-    startup_delay: 24s
-    then:
-      - http_request.get:
-          url: !lambda |-
-            return (id(ssid_ts).state == "kombilink-role") ? "http://192.168.4.1/sensor/wifi_signal_percent" : "http://192.168.2.19/sensor/wifi_signal_percent";
-          capture_response: true
-          on_response:
-            then:
-              - lambda: |-
-                  json::parse_json(body, [](JsonObject root) -> bool {
-                    float v = strtof(root["value"] | "", nullptr);
-                    id(role_wifi_yuzde_raw) = v;
-                    return true;
-                  });
-          on_error:
-            - lambda: 'id(role_wifi_yuzde_raw) = NAN;'
-
-  - interval: 60s
-    startup_delay: 26s
-    then:
-      - http_request.get:
-          url: !lambda |-
-            return (id(ssid_ts).state == "kombilink-role") ? "http://192.168.4.1/text_sensor/ip_adresi" : "http://192.168.2.19/text_sensor/ip_adresi";
-          capture_response: true
-          on_response:
-            then:
-              - lambda: |-
-                  json::parse_json(body, [](JsonObject root) -> bool {
-                    id(role_ip_ts).publish_state(root["value"] | "");
-                    return true;
-                  });
-          on_error:
-            - lambda: 'id(role_ip_ts).publish_state("");'
-
-  - interval: 60s
-    startup_delay: 28s
-    then:
-      - http_request.get:
-          url: !lambda |-
-            return (id(ssid_ts).state == "kombilink-role") ? "http://192.168.4.1/text_sensor/ssid" : "http://192.168.2.19/text_sensor/ssid";
-          capture_response: true
-          on_response:
-            then:
-              - lambda: |-
-                  json::parse_json(body, [](JsonObject root) -> bool {
-                    id(role_ssid_ts).publish_state(root["value"] | "");
-                    return true;
-                  });
-          on_error:
-            - lambda: 'id(role_ssid_ts).publish_state("");'
+      - script.execute: role_tani_oku
 
 globals:
   - id: router_kesinti
@@ -621,10 +597,6 @@ globals:
     restore_value: no
     initial_value: 'NAN'
   - id: role_wifi_db_raw
-    type: float
-    restore_value: no
-    initial_value: 'NAN'
-  - id: role_wifi_yuzde_raw
     type: float
     restore_value: no
     initial_value: 'NAN'
