@@ -218,8 +218,9 @@ script:
               float alt_esik = hedef - id(alt_fark).state;
               float ust_esik = hedef + id(ust_fark).state;
               float simdi = id(etkin_sicaklik).state;
-              if (simdi <= alt_esik) return true;       // ısınması gerek
-              if (simdi >= ust_esik) return false;      // kapatması gerek
+              // Alt ve Üst Fark ikisi de 0 ise eşikler çakışır; tam hedefte mevcut durum korunur.
+              if (simdi <= alt_esik && simdi < ust_esik) return true;    // ısınması gerek
+              if (simdi >= ust_esik && simdi > alt_esik) return false;   // kapatması gerek
               return id(komut_acik);                    // aralıkta: mevcut durumu koru
           then:
             - lambda: |-
@@ -673,7 +674,7 @@ number:
     optimistic: true
     restore_value: true
     initial_value: 0.5
-    min_value: 0.1
+    min_value: 0
     max_value: 5
     step: 0.1
     unit_of_measurement: "°C"
@@ -689,7 +690,7 @@ number:
     optimistic: true
     restore_value: true
     initial_value: 0.3
-    min_value: 0.1
+    min_value: 0
     max_value: 5
     step: 0.1
     unit_of_measurement: "°C"

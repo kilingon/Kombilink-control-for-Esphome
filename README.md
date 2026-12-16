@@ -73,7 +73,7 @@ docs/images/               # README ekran görüntüleri ve şemalar (SVG)
 - Sıcaklık **hedef + Üst Fark**'a çıkarsa röle kapanır.
 - İkisi arasındaki aralıkta röle mevcut durumunu korur (histerezis).
 
-Alt Fark ve Üst Fark HA'dan ayarlanır (varsayılan 0.5 °C / 0.3 °C). Hedef sıcaklık adımı 0.1 °C'dir. Climate kartının kendi `heat_action`/`idle_action`'ı boştur; röleyi climate değil, `role_uygula` yönetir.
+Alt Fark ve Üst Fark HA'dan ayarlanır (varsayılan 0.5 °C / 0.3 °C; ikisi de 0 olabilir, 0 iken röle hedefin altında açılır, üstünde kapanır, tam hedefte durumunu korur). Hedef sıcaklık adımı 0.1 °C'dir. Climate kartının kendi `heat_action`/`idle_action`'ı boştur; röleyi climate değil, `role_uygula` yönetir.
 
 **Güvenlik katmanları**
 
