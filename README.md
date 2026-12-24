@@ -84,7 +84,7 @@ Alt Fark ve Üst Fark HA'dan ayarlanır (varsayılan 0.5 °C / 0.3 °C; ikisi de
 | SHT3x okunamıyor (5 dk) | Yedek sensör kullanılır (`sensor.ortalama_sicaklik`). Yedek de yoksa röle yedek döngüye geçer. |
 | Röle yeni açıldı | En az **Minimum Çalışma Süresi** (varsayılan 5 dk) kadar çalışır, sık aç-kapa yapmaz. Zorla Kapalı, termostatı kapatma ve sensör kaybı bunu atlar. |
 | Dış sıcaklık eşiğin üstünde | Sistem kapalı bekler (`sensor.gemliktemp`, HA bağlı değilse uygulanmaz). |
-| Elektrik gidip gelme | Tüm ayarlar kalıcıdır. Yalnızca "Röle Zorlama" Otomatik'e döner. |
+| Elektrik gidip gelme | Tüm ayarlar flash'ta kalıcıdır (`esp8266: restore_from_flash: true`). Yalnızca "Röle Zorlama" Otomatik'e döner. Bu seçenek yoksa ESP8266 ayarları RTC belleğe yazar ve elektrik kesilince varsayılana döner. |
 
 **HA bildirimleri:** Hatalar Home Assistant'ta hem **kalıcı bildirim** (kenar çubuğundaki zil) hem de "Sorun" türünde sensör olarak görünür. Hata düzelince bildirim kendiliğinden kapanır.
 

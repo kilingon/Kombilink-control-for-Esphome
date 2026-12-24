@@ -15,6 +15,7 @@ esphome:
 
 esp8266:
   board: nodemcuv2
+  restore_from_flash: true   # kayıtlı ayarlar flash'ta tutulur; aksi halde RTC belleğe yazılır ve elektrik kesilince silinir
 
 # Ayarlar değiştirildikten kısa süre sonra flash'a yazılır; elektrik gidip gelince unutulmaz.
 # (Yalnızca bir değer değiştiğinde yazılır, bu yüzden flash aşınması sorun olmaz.)

@@ -9,6 +9,7 @@ esphome:
 
 esp8266:
   board: esp01_1m
+  restore_from_flash: true   # kayıtlı ayarlar flash'ta tutulur; aksi halde RTC belleğe yazılır ve elektrik kesilince silinir
 
 # Elektrik gidip gelince ayarlar kaybolmasın
 preferences:
